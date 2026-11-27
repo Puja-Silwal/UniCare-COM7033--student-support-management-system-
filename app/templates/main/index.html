@@ -1,29 +1,82 @@
 {% extends "base.html" %}
 {% block title %}Welcome - UniCare{% endblock %}
 {% block content %}
-<section class="portal-intro">
-  <p class="eyebrow">Leeds Trinity University Student Support Service</p>
-  <h1>How would you like to access UniCare?</h1>
-  <p>Choose your account type to continue to the secure sign-in page.</p>
+<section class="university-hero">
+  <div class="hero-copy">
+    <p class="hero-kicker"><span aria-hidden="true"></span>Leeds Trinity University</p>
+    <h1>Here for you, through every step of university life.</h1>
+    <p>Find the right support team, share what you need, and follow your request in one secure place.</p>
+    <div class="hero-note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.7 2.9 8.3 7 10 4.1-1.7 7-5.3 7-10V6zm-1 12-3-3 1.4-1.4L11 12.2l3.6-3.6L16 10z"/></svg>
+      Private support. Clear next steps.
+    </div>
+  </div>
+  <div class="campus-art">
+    <svg viewBox="0 0 640 430" role="img" aria-labelledby="campus-title campus-description">
+      <title id="campus-title">University-inspired illustration</title>
+      <desc id="campus-description">A welcoming campus building surrounded by trees and a path.</desc>
+      <defs>
+        <linearGradient id="campus-sky" x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stop-color="#f8e9c9"/>
+          <stop offset="1" stop-color="#d8eaf0"/>
+        </linearGradient>
+        <linearGradient id="campus-building" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="#fffdf7"/>
+          <stop offset="1" stop-color="#e9e3d6"/>
+        </linearGradient>
+      </defs>
+      <rect width="640" height="430" rx="26" fill="url(#campus-sky)"/>
+      <circle cx="520" cy="82" r="38" fill="#f3c76e" opacity=".9"/>
+      <path d="M0 300c105-47 192-25 291-4 114 24 209-15 349-56v190H0z" fill="#9bbd9e"/>
+      <path d="M0 337c128-39 210-1 325 14 112 15 190-24 315-44v123H0z" fill="#789d82"/>
+      <path d="M126 196 320 91l194 105z" fill="#28516a"/>
+      <path d="M157 191h326v148H157z" fill="url(#campus-building)"/>
+      <path d="M277 191v-79h86v79" fill="#f8f2e7"/>
+      <path d="M263 113h114l-57-33z" fill="#28516a"/>
+      <path d="M307 69h26v12h-26zM312 48h16v21h-16z" fill="#28516a"/>
+      <path d="M172 210h296M172 242h296M172 274h296" stroke="#d1c6b3" stroke-width="3"/>
+      <path d="M190 210v65M235 210v65M280 210v65M360 210v65M405 210v65M450 210v65" stroke="#c5b9a7" stroke-width="4"/>
+      <path d="M298 339v-67a22 22 0 0 1 44 0v67" fill="#28516a"/>
+      <path d="M285 339h70" stroke="#c5b9a7" stroke-width="7"/>
+      <path d="M300 339c-15 28-29 54-41 91h122c-12-37-26-63-41-91z" fill="#e6d7b8"/>
+      <g fill="#4f7961">
+        <circle cx="102" cy="226" r="36"/><circle cx="74" cy="250" r="28"/><circle cx="117" cy="259" r="30"/>
+        <circle cx="545" cy="222" r="34"/><circle cx="574" cy="246" r="27"/><circle cx="533" cy="257" r="29"/>
+      </g>
+      <g fill="#72533d">
+        <path d="M97 255h11v59H97z"/><path d="M540 251h11v63h-11z"/>
+      </g>
+      <path d="M49 341c92-25 135-13 212 4M591 339c-72-19-112-17-173 3" fill="none" stroke="#f4ead7" stroke-width="8" stroke-linecap="round"/>
+      <g fill="#fffdf7" opacity=".8"><circle cx="170" cy="105" r="5"/><circle cx="201" cy="80" r="3"/><circle cx="438" cy="130" r="4"/></g>
+    </svg>
+    <div class="campus-caption"><span class="caption-mark">LTU</span><span>Support that stays with you</span></div>
+  </div>
 </section>
-<section class="portal-grid" aria-label="Choose your account type">
-  <a class="portal-card" href="{{ url_for('auth.login', role='student') }}">
-    <span class="portal-icon" aria-hidden="true">S</span>
-    <h2>Student</h2>
-    <p>Submit a support request and follow its progress.</p>
-    <span class="portal-link">Student sign in</span>
-  </a>
-  <a class="portal-card" href="{{ url_for('auth.login', role='staff') }}">
-    <span class="portal-icon" aria-hidden="true">T</span>
-    <h2>Staff</h2>
-    <p>Review and manage authorised support cases.</p>
-    <span class="portal-link">Staff sign in</span>
-  </a>
-  <a class="portal-card" href="{{ url_for('auth.login', role='administrator') }}">
-    <span class="portal-icon" aria-hidden="true">A</span>
-    <h2>Admin</h2>
-    <p>Manage accounts, roles and system oversight.</p>
-    <span class="portal-link">Admin sign in</span>
-  </a>
+<section class="portal-section" aria-labelledby="portal-heading">
+  <div class="portal-section-heading">
+    <p class="eyebrow">UniCare secure portal</p>
+    <h2 id="portal-heading">Choose your portal</h2>
+    <p>Select your account type to continue to the right sign-in page.</p>
+  </div>
+  <div class="portal-grid">
+    <a class="portal-card student-portal" href="{{ url_for('auth.login', role='student') }}">
+      <span class="portal-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48"><path d="m4 17 20-9 20 9-20 9zM12 21v11c7 5 17 5 24 0V21l-12 5zM42 19v13"/></svg>
+      </span>
+      <span class="portal-card-copy"><h3>Student</h3><p>Submit a support request and follow its progress.</p><span class="portal-link">Student sign in <span aria-hidden="true">→</span></span></span>
+    </a>
+    <a class="portal-card staff-portal" href="{{ url_for('auth.login', role='staff') }}">
+      <span class="portal-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48"><circle cx="18" cy="16" r="7"/><path d="M5 38c0-7 5-12 13-12s13 5 13 12M31 11a7 7 0 0 1 0 14M34 28c5 2 8 5 9 10"/></svg>
+      </span>
+      <span class="portal-card-copy"><h3>Staff</h3><p>Review and manage authorised support cases.</p><span class="portal-link">Staff sign in <span aria-hidden="true">→</span></span></span>
+    </a>
+    <a class="portal-card admin-portal" href="{{ url_for('auth.login', role='administrator') }}">
+      <span class="portal-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48"><path d="m24 5 17 7v11c0 10-7 17-17 21C14 40 7 33 7 23V12z"/><path d="m16 24 5 5 11-12"/></svg>
+      </span>
+      <span class="portal-card-copy"><h3>Admin</h3><p>Manage accounts, roles and system oversight.</p><span class="portal-link">Admin sign in <span aria-hidden="true">→</span></span></span>
+    </a>
+  </div>
 </section>
 {% endblock %}
