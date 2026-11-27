@@ -52,10 +52,38 @@
         {% endfor %}
       </select>
       {% endif %}
-      <label for="internal_notes">Internal staff notes</label>
-      <textarea id="internal_notes" name="internal_notes" rows="7" maxlength="5000">{{ case.internal_notes or '' }}</textarea>
+      <label for="internal_notes">Add an internal staff note</label>
+      <textarea id="internal_notes" name="internal_notes" rows="4" maxlength="5000"></textarea>
       <button type="submit" class="button primary">Save changes</button>
     </form>
+    {% if case_notes %}
+    <div class="staff-records">
+      <h3>Internal note history</h3>
+      {% for note in case_notes %}
+      <article class="staff-record">
+        <p>{{ note.note }}</p>
+        <small>{{ note.author.full_name if note.author else 'Previous staff member' }} · {{ note.created_at.strftime('%d %b %Y, %H:%M') }}</small>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if assignments %}
+    <div class="staff-records">
+      <h3>Assignment history</h3>
+      <ol class="case-timeline">
+        {% for assignment in assignments %}
+        <li>
+          <time datetime="{{ assignment.assigned_at.isoformat() }}">{{ assignment.assigned_at.strftime('%d %b %Y, %H:%M') }}</time>
+          {% if assignment.action == 'assigned' %}
+          <p>{{ assignment.staff.full_name if assignment.staff else 'Support staff' }} assigned by {{ assignment.assigned_by.full_name if assignment.assigned_by else 'System' }}</p>
+          {% else %}
+          <p>{{ assignment.staff.full_name if assignment.staff else 'Support staff' }} unassigned by {{ assignment.assigned_by.full_name if assignment.assigned_by else 'System' }}</p>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% endif %}
   </section>
   {% endif %}
 </div>
@@ -65,25 +93,25 @@
   <ol class="case-timeline">
     {% for entry in history %}
     <li>
-      <time datetime="{{ entry.created_at.isoformat() }}">{{ entry.created_at.strftime('%d %b %Y, %H:%M') }}</time>
+      <time datetime="{{ entry.updated_at.isoformat() }}">{{ entry.updated_at.strftime('%d %b %Y, %H:%M') }}</time>
       <strong>
         {% if current_user.role == 'student' %}
-          {{ 'You' if entry.actor_id == current_user.id else 'Support team' }}
+          {{ 'You' if entry.updated_by_id == current_user.id else 'Support team' }}
         {% else %}
-          {{ entry.actor.full_name if entry.actor else 'System' }}
+          {{ entry.updated_by.full_name if entry.updated_by else 'System' }}
         {% endif %}
       </strong>
       {% if current_user.role == 'student' %}
         <p>
-          {% if entry.action == 'CASE_CREATED' %}Request submitted
-          {% elif entry.action == 'CASE_EDITED' %}Request details updated
-          {% elif entry.action == 'CASE_CLAIMED' %}Request accepted by support staff
-          {% elif entry.action == 'CASE_WITHDRAWN' %}Request withdrawn
-          {% elif entry.action == 'CASE_ARCHIVED' %}Case closed by an administrator
-          {% else %}Case status updated{% endif %}
+          {% if entry.update_description == 'Request submitted' %}Request submitted
+          {% elif entry.update_description == 'Request details updated' %}Request details updated
+          {% elif entry.new_status == 'Withdrawn' %}Request withdrawn
+          {% elif entry.update_description == 'Case claimed by support staff' %}Request accepted by support staff
+          {% elif entry.new_status and entry.previous_status != entry.new_status %}Status changed to {{ entry.new_status }}
+          {% else %}Support team updated your request{% endif %}
         </p>
       {% else %}
-        <p>{{ entry.details or entry.action|replace('_', ' ')|title }}</p>
+        <p>{{ entry.update_description }}</p>
       {% endif %}
     </li>
     {% endfor %}

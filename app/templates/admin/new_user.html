@@ -5,13 +5,17 @@
 <section class="panel form-panel">
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label for="full_name">Full name</label><input id="full_name" name="full_name" maxlength="150" required>
+  <label for="first_name">First name</label><input id="first_name" name="first_name" maxlength="80" required>
+  <label for="surname">Surname</label><input id="surname" name="surname" maxlength="100" required>
   <label for="username">Username</label><input id="username" name="username" maxlength="100" required>
   <label for="email">Email</label><input id="email" type="email" name="email" maxlength="254" required>
+  <label for="phone_number">Phone number (optional)</label><input id="phone_number" type="tel" name="phone_number" maxlength="30">
   <label for="password">Temporary password</label><input id="password" type="password" name="password" minlength="12" maxlength="128" required>
   <label for="role">Role</label><select id="role" name="role" required><option value="student">Student</option><option value="staff">Staff</option><option value="administrator">Administrator</option></select>
   <label for="student_id">Student ID (students only)</label><input id="student_id" name="student_id" maxlength="20">
   <label for="course">Course</label><input id="course" name="course" maxlength="150">
+  <label for="study_level">Study level (optional)</label>
+  <select id="study_level" name="study_level"><option value="">Not specified</option><option value="Foundation">Foundation</option><option value="Undergraduate">Undergraduate</option><option value="Postgraduate">Postgraduate</option><option value="Other">Other</option></select>
   <button type="submit" class="button primary">Create user</button>
 </form>
 </section>

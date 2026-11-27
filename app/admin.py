@@ -53,22 +53,47 @@ def users():
 def new_user():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
-        full_name = request.form.get("full_name", "").strip()
+        first_name = request.form.get("first_name", "").strip()
+        surname = request.form.get("surname", "").strip()
+        if not first_name and not surname:
+            name_parts = request.form.get("full_name", "").split()
+            first_name = name_parts[0] if name_parts else ""
+            surname = " ".join(name_parts[1:])
+        phone_number = request.form.get("phone_number", "").strip() or None
         email = request.form.get("email", "").strip().lower()
         role = request.form.get("role", "")
         password = request.form.get("password", "")
         student_id = request.form.get("student_id", "").strip() or None
         course = request.form.get("course", "").strip() or None
+        study_level = request.form.get("study_level", "").strip() or None
 
-        if len(username) < 3 or len(full_name) < 2 or len(password) < 12:
-            flash("Use a username of 3+ characters and password of 12+ characters.", "danger")
+        if (
+            len(username) < 3
+            or not first_name
+            or len(first_name) > 80
+            or not surname
+            or len(surname) > 100
+            or len(password) < 12
+            or (phone_number and len(phone_number) > 30)
+            or (study_level and len(study_level) > 50)
+        ):
+            flash("Enter valid name and profile details, a username of 3+ characters and password of 12+ characters.", "danger")
         elif role not in ("student", "staff", "administrator"):
             flash("Invalid role.", "danger")
         elif User.query.filter((User.username == username) | (User.email == email)).first():
             flash("Username or email already exists.", "danger")
         else:
-            user = User(username=username, full_name=full_name, email=email, role=role,
-                        student_id=student_id, course=course)
+            user = User(
+                username=username,
+                first_name=first_name,
+                surname=surname,
+                phone_number=phone_number,
+                email=email,
+                role=role,
+                student_id=student_id,
+                course=course,
+                study_level=study_level,
+            )
             user.set_password(password)
             db.session.add(user)
             db.session.flush()

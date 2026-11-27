@@ -7,7 +7,13 @@ from sqlalchemy import or_
 from app import db
 from app.audit import record_audit
 from app.decorators import role_required
-from app.models import AuditLog, SupportCase, User
+from app.models import (
+    CaseAssignment,
+    CaseHistory,
+    CaseNote,
+    SupportCase,
+    User,
+)
 
 
 cases_bp = Blueprint("cases", __name__)
@@ -15,6 +21,16 @@ cases_bp = Blueprint("cases", __name__)
 CATEGORIES = ["Academic", "Financial", "Wellbeing", "Disability", "Accommodation", "Other"]
 STATUSES = ["New", "In Progress", "Awaiting Student", "Closed"]
 ALL_STATUSES = STATUSES + ["Withdrawn"]
+
+
+def record_case_history(case_id, actor_id, previous_status, new_status, description):
+    db.session.add(CaseHistory(
+        case_id=case_id,
+        updated_by_id=actor_id,
+        previous_status=previous_status,
+        new_status=new_status,
+        update_description=description,
+    ))
 
 
 @cases_bp.route("/dashboard")
@@ -125,6 +141,7 @@ def new_case():
             db.session.add(case)
             db.session.flush()
             record_audit(current_user.id, "CASE_CREATED", "SupportCase", case.id)
+            record_case_history(case.id, current_user.id, None, case.status, "Request submitted")
             db.session.commit()
             flash("Your support request has been submitted.", "success")
             return redirect(url_for("cases.view_case", case_id=case.id))
@@ -173,6 +190,7 @@ def edit_case(case_id):
                 flash("This request can no longer be edited.", "warning")
                 return redirect(url_for("cases.view_case", case_id=case.id))
             record_audit(current_user.id, "CASE_EDITED", "SupportCase", case.id)
+            record_case_history(case.id, current_user.id, "New", "New", "Request details updated")
             db.session.commit()
             flash("Your support request was updated.", "success")
             return redirect(url_for("cases.view_case", case_id=case.id))
@@ -212,6 +230,7 @@ def withdraw_case(case_id):
         flash("This request can no longer be withdrawn.", "warning")
         return redirect(url_for("cases.view_case", case_id=case.id))
     record_audit(current_user.id, "CASE_WITHDRAWN", "SupportCase", case.id)
+    record_case_history(case.id, current_user.id, "New", "Withdrawn", "Request withdrawn")
     db.session.commit()
     flash("Your support request was withdrawn.", "success")
     return redirect(url_for("cases.view_case", case_id=case.id))
@@ -230,16 +249,26 @@ def view_case(case_id):
     if current_user.role == "staff" and case.status == "Withdrawn":
         abort(403)
     staff = User.query.filter_by(role="staff", is_active=True).order_by(User.full_name).all()
-    history = AuditLog.query.filter_by(
-        target_type="SupportCase",
-        target_id=case.id,
-    ).order_by(AuditLog.created_at, AuditLog.id).all()
+    history = CaseHistory.query.filter_by(
+        case_id=case.id,
+    ).order_by(CaseHistory.updated_at, CaseHistory.id).all()
+    case_notes = []
+    assignments = []
+    if current_user.role in ("staff", "administrator"):
+        case_notes = CaseNote.query.filter_by(case_id=case.id).order_by(
+            CaseNote.created_at, CaseNote.id
+        ).all()
+        assignments = CaseAssignment.query.filter_by(case_id=case.id).order_by(
+            CaseAssignment.assigned_at, CaseAssignment.id
+        ).all()
     return render_template(
         "cases/detail.html",
         case=case,
         statuses=ALL_STATUSES if current_user.role == "administrator" else STATUSES,
         staff=staff,
         history=history,
+        case_notes=case_notes,
+        assignments=assignments,
     )
 
 
@@ -271,6 +300,13 @@ def claim_case(case_id):
         abort(409)
 
     record_audit(current_user.id, "CASE_CLAIMED", "SupportCase", case_id)
+    db.session.add(CaseAssignment(
+        case_id=case_id,
+        staff_id=current_user.id,
+        assigned_by_id=current_user.id,
+        action="assigned",
+    ))
+    record_case_history(case_id, current_user.id, case.status, case.status, "Case claimed by support staff")
     db.session.commit()
     flash("Case assigned to you.", "success")
     return redirect(url_for("cases.view_case", case_id=case_id))
@@ -298,6 +334,8 @@ def update_case(case_id):
         flash("Internal notes must be 5,000 characters or fewer.", "danger")
         return redirect(url_for("cases.view_case", case_id=case_id))
 
+    previous_status = case.status
+    previous_assignee_id = case.assigned_to_id
     assignment_detail = ""
     if current_user.role == "administrator":
         assigned_to_id = request.form.get("assigned_to_id", "").strip()
@@ -316,9 +354,47 @@ def update_case(case_id):
             assignment_detail = "; unassigned"
 
     case.status = status
-    case.internal_notes = notes or None
+    if notes:
+        db.session.add(CaseNote(
+            case_id=case.id,
+            author_id=current_user.id,
+            note=notes,
+        ))
+
+    if previous_assignee_id != case.assigned_to_id:
+        if previous_assignee_id is not None:
+            db.session.add(CaseAssignment(
+                case_id=case.id,
+                staff_id=previous_assignee_id,
+                assigned_by_id=current_user.id,
+                action="unassigned",
+            ))
+        if case.assigned_to_id is not None:
+            db.session.add(CaseAssignment(
+                case_id=case.id,
+                staff_id=case.assigned_to_id,
+                assigned_by_id=current_user.id,
+                action="assigned",
+            ))
+
+    history_events = []
+    if previous_status != status:
+        history_events.append(f"Status changed to {status}")
+    if previous_assignee_id != case.assigned_to_id:
+        history_events.append("Support assignment updated")
+    if notes:
+        history_events.append("Internal staff note added")
+    if not history_events:
+        history_events.append("Case reviewed")
+    record_case_history(
+        case.id,
+        current_user.id,
+        previous_status,
+        status,
+        "; ".join(history_events),
+    )
     record_audit(current_user.id, "CASE_UPDATED", "SupportCase", case.id,
-                 f"Status changed to {status}{assignment_detail}")
+                 f"{'; '.join(history_events)}{assignment_detail}")
     db.session.commit()
     flash("Case updated successfully.", "success")
     return redirect(url_for("cases.view_case", case_id=case_id))
@@ -330,8 +406,10 @@ def archive_case(case_id):
     case = db.session.get(SupportCase, case_id)
     if not case:
         abort(404)
+    previous_status = case.status
     case.status = "Closed"
     record_audit(current_user.id, "CASE_ARCHIVED", "SupportCase", case.id)
+    record_case_history(case.id, current_user.id, previous_status, "Closed", "Case archived")
     db.session.commit()
     flash("Case archived by closing it.", "success")
     return redirect(url_for("cases.dashboard"))

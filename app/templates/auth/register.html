@@ -8,12 +8,24 @@
   </div>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="full_name">Full name</label>
-    <input id="full_name" name="full_name" autocomplete="name" maxlength="150" required>
+    <label for="first_name">First name</label>
+    <input id="first_name" name="first_name" autocomplete="given-name" maxlength="80" required>
+    <label for="surname">Surname</label>
+    <input id="surname" name="surname" autocomplete="family-name" maxlength="100" required>
     <label for="student_id">Student ID</label>
     <input id="student_id" name="student_id" maxlength="20" required>
     <label for="course">Course</label>
     <input id="course" name="course" maxlength="150" required>
+    <label for="study_level">Study level (optional)</label>
+    <select id="study_level" name="study_level">
+      <option value="">Choose if applicable</option>
+      <option value="Foundation">Foundation</option>
+      <option value="Undergraduate">Undergraduate</option>
+      <option value="Postgraduate">Postgraduate</option>
+      <option value="Other">Other</option>
+    </select>
+    <label for="phone_number">Phone number (optional)</label>
+    <input id="phone_number" type="tel" name="phone_number" autocomplete="tel" maxlength="30">
     <label for="email">University email address</label>
     <input id="email" type="email" name="email" autocomplete="email" maxlength="254" required>
     <label for="username">Username</label>

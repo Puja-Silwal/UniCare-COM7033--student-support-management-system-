@@ -25,21 +25,34 @@ def register():
 
     if request.method == "POST":
         username = request.form.get("username", "").strip().lower()
-        full_name = request.form.get("full_name", "").strip()
+        first_name = request.form.get("first_name", "").strip()
+        surname = request.form.get("surname", "").strip()
+        if not first_name and not surname:
+            name_parts = request.form.get("full_name", "").split()
+            first_name = name_parts[0] if name_parts else ""
+            surname = " ".join(name_parts[1:])
+        phone_number = request.form.get("phone_number", "").strip() or None
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         student_id = request.form.get("student_id", "").strip().upper()
         course = request.form.get("course", "").strip()
+        study_level = request.form.get("study_level", "").strip() or None
 
         errors = []
         if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
             errors.append("Username must be 3 to 32 characters and use letters, numbers, dots, underscores or hyphens.")
-        if not full_name or len(full_name) > 150:
-            errors.append("Enter your name using no more than 150 characters.")
+        if not first_name or len(first_name) > 80:
+            errors.append("Enter your first name using no more than 80 characters.")
+        if not surname or len(surname) > 100:
+            errors.append("Enter your surname using no more than 100 characters.")
+        if phone_number and len(phone_number) > 30:
+            errors.append("Phone number must be 30 characters or fewer.")
         if not student_id or len(student_id) > 20:
             errors.append("Enter a student ID using no more than 20 characters.")
         if not course or len(course) > 150:
             errors.append("Enter your course using no more than 150 characters.")
+        if study_level and len(study_level) > 50:
+            errors.append("Study level must be 50 characters or fewer.")
         if len(password) < 12 or len(password) > 128:
             errors.append("Password must be between 12 and 128 characters.")
         try:
@@ -60,11 +73,14 @@ def register():
         else:
             user = User(
                 username=username,
-                full_name=full_name,
+                first_name=first_name,
+                surname=surname,
+                phone_number=phone_number,
                 email=email,
                 role="student",
                 student_id=student_id,
                 course=course,
+                study_level=study_level,
             )
             user.set_password(password)
             db.session.add(user)

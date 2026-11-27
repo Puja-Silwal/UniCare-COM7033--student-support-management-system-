@@ -5,11 +5,18 @@ from flask import Flask
 from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy import event
 
 
 db = SQLAlchemy()
 login_manager = LoginManager()
 csrf = CSRFProtect()
+
+
+def _enable_sqlite_foreign_keys(connection, _record):
+    cursor = connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
 
 
 def create_app(test_config=None):
@@ -54,7 +61,13 @@ def create_app(test_config=None):
     app.register_blueprint(admin_bp)
 
     with app.app_context():
+        if db.engine.dialect.name == "sqlite":
+            event.listen(db.engine, "connect", _enable_sqlite_foreign_keys)
+        from app.migrations import upgrade_schema
+
+        upgrade_schema(db.engine)
         db.create_all()
+        upgrade_schema(db.engine)
 
     return app
 

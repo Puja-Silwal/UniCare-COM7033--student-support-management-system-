@@ -12,6 +12,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Role portal login | Landing page offers all roles; credentials cannot sign in through a different selected role |
 | Login and logout | Invalid credentials do not authenticate; logout ends the session |
 | Student registration | Valid user is created as student and can sign in |
+| Profile fields | First name, surname, phone number and study level are saved |
 | Invalid registration | Invalid email, username or short password is rejected |
 | Duplicate registration | Existing student ID cannot be registered again |
 | Student case creation | Valid case is persisted with encrypted description at rest |
@@ -19,6 +20,10 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Case search and filters | Role-scoped search, category/status filters and date range return matching cases |
 | Student case changes | Student can edit or withdraw only a new, unassigned own case |
 | Case history | Authorised case history is shown without exposing internal notes to students |
+| Internal notes | Notes are stored as separate encrypted records and remain staff-only |
+| Assignment history | Claiming and changing an assignment creates a durable history record |
+| SQLite integrity | Foreign-key enforcement rejects orphan case records |
+| Schema migration | Legacy records and encrypted content survive a backed-up, repeatable migration |
 | Invalid case input | Unsupported category is rejected |
 | Object-level authorisation | Student cannot view another student's case |
 | Role restrictions | Student cannot use staff update or administrator routes |
@@ -30,7 +35,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 ## Latest run
 
-`python -m pytest -v --cov=app --cov-report=term-missing` completed with **25 passed** and **83% total application coverage**.
+`python -m pytest -q` completed with **28 passed** after the SQL schema changes.
 
 ## Screenshot evidence
 
@@ -45,6 +50,7 @@ Captured from the running local application on 27 November 2026:
 | Student registration | [05-student-registration.png](./evidence/05-student-registration.png) |
 | Student support-area choices | [06-category-selection.png](./evidence/06-category-selection.png) |
 | Complaint details form | [07-category-complaint-form.png](./evidence/07-category-complaint-form.png) |
+| Responsive portal overview | [08-role-portals-final.png](./evidence/08-role-portals-final.png) |
 
 These are interface screenshots without case content. Capture additional screenshots after demonstrating case submission and each authenticated role in the assessment environment.
 

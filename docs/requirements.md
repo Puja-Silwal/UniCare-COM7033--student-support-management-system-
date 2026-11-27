@@ -28,6 +28,8 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | FR-12 | Administrators can search and filter users by profile, role and account status. | Administrator | Account oversight |
 | FR-13 | The public landing page provides separate Student, Staff and Admin sign-in paths; account role is still verified server-side. | All | Clear and safe navigation |
 | FR-14 | Students select a support category before entering and submitting request details. | Student | Guided case submission |
+| FR-15 | User profiles store first name, surname, optional phone number, course and optional study level. | Student, Staff, Administrator | Useful, structured account records |
+| FR-16 | Staff notes, case status history and assignment changes are stored as separate related records. | Staff, Administrator | Traceable case handling without overwriting prior notes |
 
 ## Security and ethical requirements
 
@@ -43,6 +45,8 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | SR-8 | Audit entries record actor, action, target and IP where available. | Repudiation | Audit query review |
 | SR-9 | Data minimisation and purpose limitation are applied to the request form. | Privacy/UK GDPR | Ethical review |
 | SR-10 | Account disablement is available without deleting accountability records. | Abuse and audit loss | Admin workflow test |
+| SR-11 | SQLite foreign-key checks are enabled on every application database connection. | Orphaned or inconsistent records | Foreign-key integration test |
+| SR-12 | Existing SQLite schemas are upgraded through a versioned migration after a pre-upgrade backup. | Data loss during schema changes | Migration preservation and repeat-run test |
 
 ## Stakeholder needs
 
@@ -53,7 +57,7 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 
 ## Data classification
 
-- Restricted: descriptions, internal staff notes, student names and student IDs.
+- Restricted: descriptions, internal staff notes, student names, student IDs and phone numbers.
 - Confidential: email addresses, course data and account roles.
 - Internal: case status, category and timestamps.
 - Audit: access and change events. Audit details must not include passwords or secrets.
