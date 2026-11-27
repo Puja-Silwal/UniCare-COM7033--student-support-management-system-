@@ -10,14 +10,54 @@
   <a class="button primary" href="{{ url_for('cases.new_case') }}">New request</a>
   {% endif %}
 </div>
+<form class="filter-panel" method="get" action="{{ url_for('cases.dashboard') }}">
+  <div class="filter-grid">
+    <div>
+      <label for="q">Search</label>
+      <input id="q" name="q" type="search" maxlength="100" value="{{ filters.q }}" placeholder="{% if current_user.role == 'student' %}Case number or category{% else %}Case number, category or student{% endif %}">
+    </div>
+    <div>
+      <label for="category">Category</label>
+      <select id="category" name="category">
+        <option value="">All categories</option>
+        {% for category in categories %}
+        <option value="{{ category }}" {% if filters.category == category %}selected{% endif %}>{{ category }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">All statuses</option>
+        {% for status in statuses %}
+        <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ status }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="from_date">Submitted from</label>
+      <input id="from_date" name="from_date" type="date" value="{{ filters.from_date }}">
+    </div>
+    <div>
+      <label for="to_date">Submitted to</label>
+      <input id="to_date" name="to_date" type="date" value="{{ filters.to_date }}">
+    </div>
+  </div>
+  <div class="filter-actions">
+    <button class="button primary" type="submit">Apply filters</button>
+    <a class="button secondary" href="{{ url_for('cases.dashboard') }}">Clear</a>
+  </div>
+</form>
 {% if cases %}
+<p class="field-help">{{ cases|length }} case{% if cases|length != 1 %}s{% endif %} found.</p>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Submitted</th><th>Updated</th><th></th></tr></thead>
+  <thead><tr><th>Case</th>{% if current_user.role != 'student' %}<th>Student</th>{% endif %}<th>Category</th><th>Status</th><th>Submitted</th><th>Updated</th><th></th></tr></thead>
   <tbody>
   {% for case in cases %}
   <tr>
     <td>#{{ case.id }}</td>
+    {% if current_user.role != 'student' %}<td>{{ case.student.full_name }}</td>{% endif %}
     <td>{{ case.category }}</td>
     <td><span class="status status-{{ case.status|lower|replace(' ', '-') }}">{{ case.status }}</span></td>
     <td>{{ case.submission_date.strftime('%d %b %Y') }}</td>

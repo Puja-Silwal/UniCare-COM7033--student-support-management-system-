@@ -11,6 +11,11 @@ from app.models import User
 
 
 auth_bp = Blueprint("auth", __name__)
+LOGIN_ROLES = {
+    "student": "Student",
+    "staff": "Staff",
+    "administrator": "Admin",
+}
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -81,21 +86,32 @@ def register():
 def login():
     if current_user.is_authenticated:
         return redirect(url_for("cases.dashboard"))
+    selected_role = request.values.get("role", "").strip().lower()
+    if selected_role not in LOGIN_ROLES:
+        selected_role = ""
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         user = User.query.filter_by(username=username, is_active=True).first()
-        if user is None or not user.check_password(password):
+        if (
+            user is None
+            or not user.check_password(password)
+            or (selected_role and user.role != selected_role)
+        ):
             record_audit(None, "LOGIN_FAILED", "User", details=f"Username: {username}")
             db.session.commit()
-            flash("Invalid username or password.", "danger")
+            flash("Invalid username, password or account type.", "danger")
         else:
             login_user(user, remember=False)
             record_audit(user.id, "LOGIN_SUCCESS", "User", user.id)
             db.session.commit()
             flash("Welcome to UniCare.", "success")
             return redirect(url_for("cases.dashboard"))
-    return render_template("auth/login.html")
+    return render_template(
+        "auth/login.html",
+        selected_role=selected_role,
+        role_label=LOGIN_ROLES.get(selected_role),
+    )
 
 
 @auth_bp.route("/logout", methods=["POST"])

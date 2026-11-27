@@ -2,6 +2,36 @@
 {% block title %}User management - UniCare{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>User management</h1><a class="button primary" href="{{ url_for('admin.new_user') }}">Add user</a></div>
+<form class="filter-panel" method="get" action="{{ url_for('admin.users') }}">
+  <div class="filter-grid">
+    <div>
+      <label for="q">Search users</label>
+      <input id="q" name="q" type="search" maxlength="100" value="{{ filters.q }}" placeholder="Name, username, email or student ID">
+    </div>
+    <div>
+      <label for="role-filter">Role</label>
+      <select id="role-filter" name="role">
+        <option value="">All roles</option>
+        {% for role in ('student', 'staff', 'administrator') %}
+        <option value="{{ role }}" {% if filters.role == role %}selected{% endif %}>{{ role|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="status-filter">Account status</label>
+      <select id="status-filter" name="status">
+        <option value="">All statuses</option>
+        <option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option>
+        <option value="disabled" {% if filters.status == 'disabled' %}selected{% endif %}>Disabled</option>
+      </select>
+    </div>
+  </div>
+  <div class="filter-actions">
+    <button class="button primary" type="submit">Apply filters</button>
+    <a class="button secondary" href="{{ url_for('admin.users') }}">Clear</a>
+  </div>
+</form>
+<p class="field-help">{{ users|length }} user{% if users|length != 1 %}s{% endif %} found.</p>
 <div class="table-wrap">
 <table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
 <tbody>{% for user in users %}

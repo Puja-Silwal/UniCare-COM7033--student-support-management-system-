@@ -14,6 +14,17 @@
     <h2>Request details</h2>
     <p class="description">{{ case.description }}</p>
   </section>
+  {% if current_user.role == 'student' and case.status == 'New' and case.assigned_to_id is none %}
+  <section class="panel">
+    <h2>Request actions</h2>
+    <p>You can edit or withdraw this request while it is new and unassigned.</p>
+    <a class="button secondary" href="{{ url_for('cases.edit_case', case_id=case.id) }}">Edit request</a>
+    <form method="post" action="{{ url_for('cases.withdraw_case', case_id=case.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="button danger">Withdraw request</button>
+    </form>
+  </section>
+  {% endif %}
   {% if current_user.role in ('staff', 'administrator') %}
   <section class="panel">
     <h2>Case management</h2>
@@ -48,4 +59,37 @@
   </section>
   {% endif %}
 </div>
+<section class="panel history-panel">
+  <h2>Case history</h2>
+  {% if history %}
+  <ol class="case-timeline">
+    {% for entry in history %}
+    <li>
+      <time datetime="{{ entry.created_at.isoformat() }}">{{ entry.created_at.strftime('%d %b %Y, %H:%M') }}</time>
+      <strong>
+        {% if current_user.role == 'student' %}
+          {{ 'You' if entry.actor_id == current_user.id else 'Support team' }}
+        {% else %}
+          {{ entry.actor.full_name if entry.actor else 'System' }}
+        {% endif %}
+      </strong>
+      {% if current_user.role == 'student' %}
+        <p>
+          {% if entry.action == 'CASE_CREATED' %}Request submitted
+          {% elif entry.action == 'CASE_EDITED' %}Request details updated
+          {% elif entry.action == 'CASE_CLAIMED' %}Request accepted by support staff
+          {% elif entry.action == 'CASE_WITHDRAWN' %}Request withdrawn
+          {% elif entry.action == 'CASE_ARCHIVED' %}Case closed by an administrator
+          {% else %}Case status updated{% endif %}
+        </p>
+      {% else %}
+        <p>{{ entry.details or entry.action|replace('_', ' ')|title }}</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p>No case history is available.</p>
+  {% endif %}
+</section>
 {% endblock %}

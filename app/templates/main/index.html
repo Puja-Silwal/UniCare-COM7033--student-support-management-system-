@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Welcome - UniCare{% endblock %}
+{% block content %}
+<section class="portal-intro">
+  <p class="eyebrow">Leeds Trinity University Student Support Service</p>
+  <h1>How would you like to access UniCare?</h1>
+  <p>Choose your account type to continue to the secure sign-in page.</p>
+</section>
+<section class="portal-grid" aria-label="Choose your account type">
+  <a class="portal-card" href="{{ url_for('auth.login', role='student') }}">
+    <span class="portal-icon" aria-hidden="true">S</span>
+    <h2>Student</h2>
+    <p>Submit a support request and follow its progress.</p>
+    <span class="portal-link">Student sign in</span>
+  </a>
+  <a class="portal-card" href="{{ url_for('auth.login', role='staff') }}">
+    <span class="portal-icon" aria-hidden="true">T</span>
+    <h2>Staff</h2>
+    <p>Review and manage authorised support cases.</p>
+    <span class="portal-link">Staff sign in</span>
+  </a>
+  <a class="portal-card" href="{{ url_for('auth.login', role='administrator') }}">
+    <span class="portal-icon" aria-hidden="true">A</span>
+    <h2>Admin</h2>
+    <p>Manage accounts, roles and system oversight.</p>
+    <span class="portal-link">Admin sign in</span>
+  </a>
+</section>
+{% endblock %}

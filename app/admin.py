@@ -1,5 +1,6 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user
+from sqlalchemy import or_
 
 from app import db
 from app.audit import record_audit
@@ -13,8 +14,38 @@ admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 @admin_bp.route("/users")
 @role_required("administrator")
 def users():
-    all_users = User.query.order_by(User.full_name).all()
-    return render_template("admin/users.html", users=all_users)
+    search = request.args.get("q", "").strip()
+    role = request.args.get("role", "")
+    status = request.args.get("status", "")
+    if len(search) > 100:
+        flash("Search text must be 100 characters or fewer.", "danger")
+        search = search[:100]
+    if role and role not in ("student", "staff", "administrator"):
+        flash("Invalid role filter.", "danger")
+        role = ""
+    if status and status not in ("active", "disabled"):
+        flash("Invalid account status filter.", "danger")
+        status = ""
+
+    query = User.query
+    if search:
+        pattern = f"%{search}%"
+        query = query.filter(or_(
+            User.full_name.ilike(pattern),
+            User.username.ilike(pattern),
+            User.email.ilike(pattern),
+            User.student_id.ilike(pattern),
+        ))
+    if role:
+        query = query.filter(User.role == role)
+    if status:
+        query = query.filter(User.is_active.is_(status == "active"))
+    all_users = query.order_by(User.full_name).all()
+    return render_template(
+        "admin/users.html",
+        users=all_users,
+        filters={"q": search, "role": role, "status": status},
+    )
 
 
 @admin_bp.route("/users/new", methods=["GET", "POST"])

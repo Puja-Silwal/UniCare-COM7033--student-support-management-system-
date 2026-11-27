@@ -17,13 +17,17 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | FR-1 | Students can register an account; public registration always creates a student role. | Student | Self-service access without public privilege assignment |
 | FR-2 | Authenticated users can sign in and out. | All | Accountability |
 | FR-3 | Students can create support requests with category and description. | Student | Case submission |
-| FR-4 | Students can view only their own cases. | Student | Confidentiality |
-| FR-5 | Staff can view assigned or unassigned cases. | Staff | Triage |
+| FR-4 | Students can view only their own cases and edit or withdraw requests only while new and unassigned. | Student | Confidentiality and correction |
+| FR-5 | Staff can view assigned or unassigned active cases and search/filter their authorised queue. | Staff | Triage |
 | FR-6 | Staff can claim an unassigned case and update cases assigned to them. | Staff | Controlled case ownership |
-| FR-7 | Administrators can assign cases, manage users and archive cases. | Administrator | Oversight |
+| FR-7 | Administrators can search/filter all cases, assign cases, manage users and archive cases. | Administrator | Oversight |
 | FR-8 | Administrators can enable or disable accounts. | Administrator | Account control |
 | FR-9 | Administrators can change user roles, but cannot change their own role. | Administrator | Privilege governance |
 | FR-10 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
+| FR-11 | Case history is visible only to users authorised to view that case; student history excludes staff-only details. | All | Accountability and confidentiality |
+| FR-12 | Administrators can search and filter users by profile, role and account status. | Administrator | Account oversight |
+| FR-13 | The public landing page provides separate Student, Staff and Admin sign-in paths; account role is still verified server-side. | All | Clear and safe navigation |
+| FR-14 | Students select a support category before entering and submitting request details. | Student | Guided case submission |
 
 ## Security and ethical requirements
 

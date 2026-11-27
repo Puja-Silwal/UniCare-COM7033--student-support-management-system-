@@ -1,38 +1,118 @@
+from datetime import date, datetime, time, timedelta
+
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import or_
 
 from app import db
 from app.audit import record_audit
 from app.decorators import role_required
-from app.models import SupportCase, User
+from app.models import AuditLog, SupportCase, User
 
 
 cases_bp = Blueprint("cases", __name__)
 
 CATEGORIES = ["Academic", "Financial", "Wellbeing", "Disability", "Accommodation", "Other"]
 STATUSES = ["New", "In Progress", "Awaiting Student", "Closed"]
+ALL_STATUSES = STATUSES + ["Withdrawn"]
 
 
 @cases_bp.route("/dashboard")
 @login_required
 def dashboard():
     if current_user.role == "student":
-        cases = SupportCase.query.filter_by(student_id=current_user.id).order_by(SupportCase.last_updated.desc()).all()
+        query = SupportCase.query.filter_by(student_id=current_user.id)
     elif current_user.role == "staff":
-        cases = SupportCase.query.filter(
-            (SupportCase.assigned_to_id == current_user.id) | (SupportCase.assigned_to_id.is_(None))
-        ).order_by(SupportCase.last_updated.desc()).all()
+        query = SupportCase.query.filter(
+            SupportCase.status != "Withdrawn",
+            (SupportCase.assigned_to_id == current_user.id) | (SupportCase.assigned_to_id.is_(None)),
+        )
     else:
-        cases = SupportCase.query.order_by(SupportCase.last_updated.desc()).all()
-    return render_template("cases/dashboard.html", cases=cases)
+        query = SupportCase.query
+
+    search = request.args.get("q", "").strip()
+    category = request.args.get("category", "")
+    status = request.args.get("status", "")
+    start_date = request.args.get("from_date", "")
+    end_date = request.args.get("to_date", "")
+    if len(search) > 100:
+        abort(400)
+    if category and category not in CATEGORIES:
+        abort(400)
+    if status and status not in ALL_STATUSES:
+        abort(400)
+    try:
+        parsed_start = date.fromisoformat(start_date) if start_date else None
+        parsed_end = date.fromisoformat(end_date) if end_date else None
+    except ValueError:
+        abort(400)
+    if parsed_start and parsed_end and parsed_start > parsed_end:
+        abort(400)
+
+    if search:
+        search_pattern = f"%{search}%"
+        search_conditions = [SupportCase.category.ilike(search_pattern)]
+        if search.isdecimal():
+            search_conditions.append(SupportCase.id == int(search))
+        if current_user.role != "student":
+            search_conditions.append(
+                SupportCase.student.has(or_(
+                    User.full_name.ilike(search_pattern),
+                    User.email.ilike(search_pattern),
+                    User.username.ilike(search_pattern),
+                ))
+            )
+        query = query.filter(or_(*search_conditions))
+    if category:
+        query = query.filter(SupportCase.category == category)
+    if status:
+        query = query.filter(SupportCase.status == status)
+    if parsed_start:
+        query = query.filter(
+            SupportCase.submission_date >= datetime.combine(parsed_start, time.min)
+        )
+    if parsed_end:
+        if parsed_end == date.max:
+            query = query.filter(
+                SupportCase.submission_date <= datetime.combine(parsed_end, time.max)
+            )
+        else:
+            query = query.filter(
+                SupportCase.submission_date < datetime.combine(parsed_end + timedelta(days=1), time.min)
+            )
+
+    cases = query.order_by(SupportCase.last_updated.desc()).all()
+    return render_template(
+        "cases/dashboard.html",
+        cases=cases,
+        categories=CATEGORIES,
+        statuses=ALL_STATUSES,
+        filters={
+            "q": search,
+            "category": category,
+            "status": status,
+            "from_date": start_date,
+            "to_date": end_date,
+        },
+    )
 
 
 @cases_bp.route("/cases/new", methods=["GET", "POST"])
 @role_required("student")
 def new_case():
+    form_category = ""
+    form_description = ""
+    if request.method == "GET":
+        form_category = request.args.get("category", "")
+        if not form_category:
+            return render_template("cases/categories.html", categories=CATEGORIES)
+        if form_category not in CATEGORIES:
+            abort(400)
     if request.method == "POST":
         category = request.form.get("category", "")
         description = request.form.get("description", "").strip()
+        form_category = category
+        form_description = description
         if category not in CATEGORIES or len(description) < 20 or len(description) > 5000:
             flash("Choose a valid category and enter 20 to 5,000 characters.", "danger")
         else:
@@ -48,7 +128,93 @@ def new_case():
             db.session.commit()
             flash("Your support request has been submitted.", "success")
             return redirect(url_for("cases.view_case", case_id=case.id))
-    return render_template("cases/form.html", categories=CATEGORIES)
+    return render_template(
+        "cases/form.html",
+        categories=CATEGORIES,
+        form_category=form_category,
+        form_description=form_description,
+    )
+
+
+@cases_bp.route("/cases/<int:case_id>/edit", methods=["GET", "POST"])
+@role_required("student")
+def edit_case(case_id):
+    case = db.session.get(SupportCase, case_id)
+    if not case:
+        abort(404)
+    if case.student_id != current_user.id:
+        abort(403)
+    if case.status != "New" or case.assigned_to_id is not None:
+        flash("Only new, unassigned requests can be edited.", "warning")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+
+    form_category = case.category
+    form_description = case.description
+    if request.method == "POST":
+        category = request.form.get("category", "")
+        description = request.form.get("description", "").strip()
+        form_category = category
+        form_description = description
+        if category not in CATEGORIES or len(description) < 20 or len(description) > 5000:
+            flash("Choose a valid category and enter 20 to 5,000 characters.", "danger")
+        else:
+            result = db.session.execute(
+                db.update(SupportCase)
+                .where(
+                    SupportCase.id == case.id,
+                    SupportCase.student_id == current_user.id,
+                    SupportCase.status == "New",
+                    SupportCase.assigned_to_id.is_(None),
+                )
+                .values(category=category, description=description)
+            )
+            if result.rowcount != 1:
+                db.session.rollback()
+                flash("This request can no longer be edited.", "warning")
+                return redirect(url_for("cases.view_case", case_id=case.id))
+            record_audit(current_user.id, "CASE_EDITED", "SupportCase", case.id)
+            db.session.commit()
+            flash("Your support request was updated.", "success")
+            return redirect(url_for("cases.view_case", case_id=case.id))
+    return render_template(
+        "cases/form.html",
+        categories=CATEGORIES,
+        case=case,
+        form_category=form_category,
+        form_description=form_description,
+    )
+
+
+@cases_bp.route("/cases/<int:case_id>/withdraw", methods=["POST"])
+@role_required("student")
+def withdraw_case(case_id):
+    case = db.session.get(SupportCase, case_id)
+    if not case:
+        abort(404)
+    if case.student_id != current_user.id:
+        abort(403)
+    if case.status != "New" or case.assigned_to_id is not None:
+        flash("Only new, unassigned requests can be withdrawn.", "warning")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+
+    result = db.session.execute(
+        db.update(SupportCase)
+        .where(
+            SupportCase.id == case.id,
+            SupportCase.student_id == current_user.id,
+            SupportCase.status == "New",
+            SupportCase.assigned_to_id.is_(None),
+        )
+        .values(status="Withdrawn")
+    )
+    if result.rowcount != 1:
+        db.session.rollback()
+        flash("This request can no longer be withdrawn.", "warning")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+    record_audit(current_user.id, "CASE_WITHDRAWN", "SupportCase", case.id)
+    db.session.commit()
+    flash("Your support request was withdrawn.", "success")
+    return redirect(url_for("cases.view_case", case_id=case.id))
 
 
 @cases_bp.route("/cases/<int:case_id>")
@@ -61,8 +227,20 @@ def view_case(case_id):
         abort(403)
     if current_user.role == "staff" and case.assigned_to_id not in (None, current_user.id):
         abort(403)
+    if current_user.role == "staff" and case.status == "Withdrawn":
+        abort(403)
     staff = User.query.filter_by(role="staff", is_active=True).order_by(User.full_name).all()
-    return render_template("cases/detail.html", case=case, statuses=STATUSES, staff=staff)
+    history = AuditLog.query.filter_by(
+        target_type="SupportCase",
+        target_id=case.id,
+    ).order_by(AuditLog.created_at, AuditLog.id).all()
+    return render_template(
+        "cases/detail.html",
+        case=case,
+        statuses=ALL_STATUSES if current_user.role == "administrator" else STATUSES,
+        staff=staff,
+        history=history,
+    )
 
 
 @cases_bp.route("/cases/<int:case_id>/claim", methods=["POST"])
@@ -71,6 +249,8 @@ def claim_case(case_id):
     case = db.session.get(SupportCase, case_id)
     if not case:
         abort(404)
+    if case.status == "Withdrawn":
+        abort(403)
     if case.assigned_to_id == current_user.id:
         flash("This case is already assigned to you.", "info")
         return redirect(url_for("cases.view_case", case_id=case_id))
@@ -79,7 +259,11 @@ def claim_case(case_id):
 
     result = db.session.execute(
         db.update(SupportCase)
-        .where(SupportCase.id == case_id, SupportCase.assigned_to_id.is_(None))
+        .where(
+            SupportCase.id == case_id,
+            SupportCase.assigned_to_id.is_(None),
+            SupportCase.status != "Withdrawn",
+        )
         .values(assigned_to_id=current_user.id)
     )
     if result.rowcount != 1:
@@ -100,11 +284,14 @@ def update_case(case_id):
         abort(404)
     if current_user.role == "staff" and case.assigned_to_id != current_user.id:
         abort(403)
+    if current_user.role == "staff" and case.status == "Withdrawn":
+        abort(403)
 
     status = request.form.get("status", "")
     notes = request.form.get("internal_notes", "").strip()
 
-    if status not in STATUSES:
+    allowed_statuses = ALL_STATUSES if current_user.role == "administrator" else STATUSES
+    if status not in allowed_statuses:
         flash("Invalid case status.", "danger")
         return redirect(url_for("cases.view_case", case_id=case_id))
     if len(notes) > 5000:

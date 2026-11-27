@@ -1,21 +1,24 @@
 {% extends "base.html" %}
 {% block title %}New support request - UniCare{% endblock %}
 {% block content %}
-<div class="page-heading"><h1>New support request</h1></div>
+<div class="page-heading"><h1>{% if case %}Edit support request #{{ case.id }}{% else %}New support request{% endif %}</h1></div>
 <section class="panel form-panel">
-  <form method="post">
+  {% if not case and form_category %}
+  <p class="field-help">Selected support area: <strong>{{ form_category }}</strong> · <a class="text-link" href="{{ url_for('cases.new_case') }}">Choose a different area</a></p>
+  {% endif %}
+  <form method="post" action="{% if case %}{{ url_for('cases.edit_case', case_id=case.id) }}{% else %}{{ url_for('cases.new_case') }}{% endif %}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="category">Support category</label>
     <select id="category" name="category" required>
       <option value="">Choose a category</option>
       {% for category in categories %}
-      <option value="{{ category }}">{{ category }}</option>
+      <option value="{{ category }}" {% if form_category == category %}selected{% endif %}>{{ category }}</option>
       {% endfor %}
     </select>
     <label for="description">How can we support you?</label>
-    <textarea id="description" name="description" rows="8" minlength="20" maxlength="5000" required></textarea>
+    <textarea id="description" name="description" rows="8" minlength="20" maxlength="5000" required>{{ form_description }}</textarea>
     <p class="field-help">Do not include passwords or highly sensitive documents in this text.</p>
-    <button type="submit" class="button primary">Submit request</button>
+    <button type="submit" class="button primary">{% if case %}Save changes{% else %}Submit request{% endif %}</button>
   </form>
 </section>
 {% endblock %}

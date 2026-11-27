@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Choose a support area - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">New support request</p>
+    <h1>What do you need help with?</h1>
+    <p>Select the area that best matches your concern. You can describe it on the next page.</p>
+  </div>
+</div>
+<section class="category-grid" aria-label="Support categories">
+  {% for category in categories %}
+  <a class="category-card" href="{{ url_for('cases.new_case', category=category) }}">
+    <h2>{{ category }}</h2>
+    <span class="portal-link">Continue</span>
+  </a>
+  {% endfor %}
+</section>
+{% endblock %}

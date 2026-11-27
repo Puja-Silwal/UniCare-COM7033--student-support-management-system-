@@ -1,4 +1,4 @@
-# Test Plan and Evidence
+﻿# Test Plan and Evidence
 
 ## Test environment
 
@@ -9,18 +9,44 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Test | Behaviour |
 |---|---|
 | Password hash | Password verifies and plaintext is not stored |
+| Role portal login | Landing page offers all roles; credentials cannot sign in through a different selected role |
 | Login and logout | Invalid credentials do not authenticate; logout ends the session |
 | Student registration | Valid user is created as student and can sign in |
 | Invalid registration | Invalid email, username or short password is rejected |
 | Duplicate registration | Existing student ID cannot be registered again |
 | Student case creation | Valid case is persisted with encrypted description at rest |
+| Category-first request | Student chooses a category before the description form is shown |
+| Case search and filters | Role-scoped search, category/status filters and date range return matching cases |
+| Student case changes | Student can edit or withdraw only a new, unassigned own case |
+| Case history | Authorised case history is shown without exposing internal notes to students |
 | Invalid case input | Unsupported category is rejected |
 | Object-level authorisation | Student cannot view another student's case |
 | Role restrictions | Student cannot use staff update or administrator routes |
 | Staff claim and update | Staff claims an unassigned case before updating it |
 | Staff authorization | Staff cannot view or claim another staff member's case or forge a reassignment |
 | Administrator workflow | Administrator can create and disable a user |
+| Administrator filters | Administrator can search users and filter by role and account status |
 | Role administration | Administrator can change another user's role but not their own |
+
+## Latest run
+
+`python -m pytest -v --cov=app --cov-report=term-missing` completed with **25 passed** and **83% total application coverage**.
+
+## Screenshot evidence
+
+Captured from the running local application on 27 November 2026:
+
+| Screen | Evidence |
+|---|---|
+| Student, Staff and Admin entry page | [01-role-portals.png](./evidence/01-role-portals.png) |
+| Student sign-in | [02-student-login.png](./evidence/02-student-login.png) |
+| Staff sign-in | [03-staff-login.png](./evidence/03-staff-login.png) |
+| Admin sign-in | [04-admin-login.png](./evidence/04-admin-login.png) |
+| Student registration | [05-student-registration.png](./evidence/05-student-registration.png) |
+| Student support-area choices | [06-category-selection.png](./evidence/06-category-selection.png) |
+| Complaint details form | [07-category-complaint-form.png](./evidence/07-category-complaint-form.png) |
+
+These are interface screenshots without case content. Capture additional screenshots after demonstrating case submission and each authenticated role in the assessment environment.
 
 ## Security test targets
 

@@ -22,17 +22,19 @@ SQLite is appropriate for this prototype because it is serverless, portable and 
 
 ## Access model
 
-- Student: create/view only their own cases
-- Staff: view assigned or unassigned cases, claim an unassigned case, and update cases assigned to them
-- Administrator: user management and role changes, assignment and case oversight; self-role changes are denied
+- Student: create and view only their own cases; edit or withdraw a request only while it is new and unassigned
+- Staff: search/filter assigned or unassigned active cases, claim an unassigned case, and update cases assigned to them
+- Administrator: search/filter all cases and users, manage roles, assignments and case oversight; self-role changes are denied
+- Public navigation: role-specific sign-in portals improve clarity, while the submitted portal selection is checked against the stored account role and does not grant privileges
 
-Staff-only notes are hidden from students by template and route logic. Server-side role checks remain the primary control.
+Staff-only notes are hidden from students by template and route logic. Case history reuses audit records and presents a restricted, non-sensitive summary to students. Withdrawals preserve the case and audit record rather than deleting data. Server-side role checks remain the primary control.
 
 ## Secure design decisions
 
 - Passwords use Werkzeug scrypt hashes.
 - CSRF tokens protect POST actions.
 - Case text and staff notes use encrypted SQLAlchemy fields.
+- Searches intentionally exclude encrypted request descriptions and internal notes; they use case IDs, categories, student profile fields, statuses and dates instead.
 - The session lifetime is 30 minutes.
 - SQLite foreign keys and unique constraints protect core data relationships.
 - Audit entries support accountability but do not store passwords or free-text secrets.
