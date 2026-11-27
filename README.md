@@ -48,33 +48,27 @@ UniCare is a secure Flask and SQLite web application for the Leeds Trinity Unive
    ```powershell
    pip install -r requirements.txt
    ```
-4. Copy `.env.example` to `.env` and set strong values. PowerShell does not load `.env` automatically; set the variables in the shell or use a process manager.
-5. Generate an encryption key:
+4. Configure `SECRET_KEY` and `ENCRYPTION_KEY` in your process manager or PowerShell session. PowerShell does not load `.env` automatically. Generate a session secret and an encryption key:
    ```powershell
+   py -c "import secrets; print(secrets.token_urlsafe(32))"
    py -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
-6. Set `SECRET_KEY` and `ENCRYPTION_KEY` as environment variables.
-7. Initialise demonstration accounts:
+   Set the resulting values as `SECRET_KEY` and `ENCRYPTION_KEY` environment variables, and retain them securely for later runs. UniCare refuses to start if either value is missing. For an existing database, configure the same `ENCRYPTION_KEY` that was used to encrypt its case text; changing it requires a planned key migration.
+5. Initialise demonstration accounts:
    ```powershell
    py scripts\seed.py
    ```
-8. Start the application:
+6. Start the application:
    ```powershell
    py run.py
    ```
-9. Open `http://127.0.0.1:5000`.
+7. Open `http://127.0.0.1:5000`.
 
 On startup, an existing database is upgraded once. A timestamped copy is kept beside the SQLite database before legacy schema changes; keep this backup private because it contains application data. Existing encrypted case text requires the same `ENCRYPTION_KEY` that was used before the upgrade.
 
 ## Demonstration Accounts
 
-| Role | Username | Password |
-|---|---|---|
-| Administrator | `admin` | `UniCareAdmin123!` |
-| Staff | `staff` | `UniCareStaff123!` |
-| Student | `student` | `UniCareStudent123!` |
-
-These are development accounts only. Change or delete them before deployment.
+Run `py scripts\seed.py` to create synthetic administrator, staff and student accounts. The script prompts for a unique password of at least 12 characters for each account it creates; passwords are not stored in the source code. Existing accounts are left unchanged. These accounts are for local demonstration only and must be replaced or disabled before deployment.
 
 ## Tests
 

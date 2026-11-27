@@ -22,7 +22,7 @@ def _enable_sqlite_foreign_keys(connection, _record):
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_mapping(
-        SECRET_KEY=os.environ.get("SECRET_KEY", "development-only-change-me"),
+        SECRET_KEY=os.environ.get("SECRET_KEY"),
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///unicare.db"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SESSION_COOKIE_HTTPONLY=True,
@@ -30,10 +30,18 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=False,
         PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
         WTF_CSRF_ENABLED=True,
-        ENCRYPTION_KEY=os.environ.get("ENCRYPTION_KEY", "development-only-encryption-key"),
+        ENCRYPTION_KEY=os.environ.get("ENCRYPTION_KEY"),
     )
     if test_config:
         app.config.update(test_config)
+    missing_keys = [
+        key for key in ("SECRET_KEY", "ENCRYPTION_KEY")
+        if not app.config.get(key)
+    ]
+    if missing_keys:
+        raise RuntimeError(
+            "Configure " + " and ".join(missing_keys) + " before starting UniCare."
+        )
     if os.environ.get("FLASK_ENV") == "production":
         app.config["SESSION_COOKIE_SECURE"] = True
 

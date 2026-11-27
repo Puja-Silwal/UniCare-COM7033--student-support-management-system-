@@ -23,6 +23,7 @@ def app():
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
         "WTF_CSRF_ENABLED": False,
         "SECRET_KEY": "test-secret",
+        "ENCRYPTION_KEY": "test-encryption-key",
     })
     with app.app_context():
         db.create_all()
@@ -124,6 +125,7 @@ def test_csrf_rejects_post_without_token():
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
         "SECRET_KEY": "csrf-test-secret",
+        "ENCRYPTION_KEY": "csrf-test-encryption-key",
         "WTF_CSRF_ENABLED": True,
     })
     try:
@@ -137,6 +139,13 @@ def test_csrf_rejects_post_without_token():
             db.session.remove()
             db.drop_all()
             db.engine.dispose()
+
+
+def test_app_requires_secret_keys(monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="Configure SECRET_KEY and ENCRYPTION_KEY"):
+        create_app({"SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:"})
 
 
 def test_student_can_register_and_sign_in(client, app):

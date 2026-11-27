@@ -11,6 +11,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Password hash | Password verifies and plaintext is not stored |
 | Role portal login | Landing page offers all roles; credentials cannot sign in through a different selected role |
 | Login and logout | Invalid credentials do not authenticate; logout ends the session |
+| Secret configuration | Application startup rejects missing session or encryption keys |
 | Student registration | Valid user is created as student and can sign in |
 | Profile fields | First name, surname, phone number and study level are saved |
 | Invalid registration | Invalid email, username or short password is rejected |
@@ -35,7 +36,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 ## Latest run
 
-On 2026-11-27, `.venv\Scripts\python.exe -m pytest -q` completed with **28 passed in 68.38 seconds**.
+On 2026-11-27, `.venv\Scripts\python.exe -m pytest -q` completed with **29 passed in 76.44 seconds**.
 
 ## Screenshot evidence
 

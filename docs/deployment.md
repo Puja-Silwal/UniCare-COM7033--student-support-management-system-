@@ -3,7 +3,7 @@
 ## Local assessment deployment
 
 1. Create a virtual environment and install `requirements.txt`.
-2. Set `SECRET_KEY`, `ENCRYPTION_KEY`, `DATABASE_URL` and `FLASK_ENV=production`.
+2. Set strong `SECRET_KEY` and `ENCRYPTION_KEY` values, plus `DATABASE_URL` and `FLASK_ENV=production`. The app refuses to start without both keys. Existing databases must keep the encryption key they were created with unless a tested key migration is performed.
 3. Initialise a database through `scripts/seed.py`.
 4. Run using a WSGI server rather than Flask's development server.
 5. Place the application behind HTTPS and a reverse proxy.

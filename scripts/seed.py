@@ -1,3 +1,4 @@
+from getpass import getpass
 import sys
 from pathlib import Path
 
@@ -7,37 +8,50 @@ from app import create_app, db
 from app.models import User
 
 
+def _prompt_password(username):
+    while True:
+        password = getpass(f"Set a password for {username} (at least 12 characters): ")
+        if len(password) < 12:
+            print("Use at least 12 characters.")
+            continue
+        confirmation = getpass("Confirm password: ")
+        if password != confirmation:
+            print("Passwords do not match.")
+            continue
+        return password
+
+
 app = create_app()
 
 with app.app_context():
     db.create_all()
 
     accounts = [
-        ("admin", "System Administrator", "admin@unicare.local", "administrator",
-         "UniCareAdmin123!", None, None),
-        ("staff", "Alex Morgan", "staff@unicare.local", "staff",
-         "UniCareStaff123!", None, None),
-        ("student", "Puja Silwal", "puja.silwal@leedstrinity.ac.uk", "student",
-         "UniCareStudent123!", "U100001", "Computer Science"),
+        ("admin", "Demo", "Administrator", "admin@example.test", "administrator",
+         None, None),
+        ("staff", "Demo", "Staff", "staff@example.test", "staff", None, None),
+        ("student", "Demo", "Student", "student@example.test", "student",
+         "DEMO1001", "Computer Science"),
     ]
 
-    for username, name, email, role, password, student_id, course in accounts:
+    created_accounts = []
+    for username, first_name, surname, email, role, student_id, course in accounts:
         user = User.query.filter_by(username=username).first()
         if not user:
-            user = User(username=username, full_name=name, email=email, role=role,
-                        student_id=student_id, course=course)
-            user.set_password(password)
+            user = User(
+                username=username,
+                first_name=first_name,
+                surname=surname,
+                email=email,
+                role=role,
+                student_id=student_id,
+                course=course,
+            )
+            user.set_password(_prompt_password(username))
             db.session.add(user)
-        else:
-            user.full_name = name
-            user.email = email
-            if student_id is not None:
-                user.student_id = student_id
-            if course is not None:
-                user.course = course
+            created_accounts.append(username)
     db.session.commit()
-    print("Seed accounts created:")
-    print("  administrator: admin / UniCareAdmin123!")
-    print("  staff: staff / UniCareStaff123!")
-    print("  student: student / UniCareStudent123!")
-    print("  Change these passwords after first use.")
+    if created_accounts:
+        print("Created demo accounts: " + ", ".join(created_accounts))
+    else:
+        print("Demo accounts already exist; no changes were made.")
