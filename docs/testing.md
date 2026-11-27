@@ -51,8 +51,15 @@ Captured from the running local application on 27 November 2026:
 | Student support-area choices | [06-category-selection.png](./evidence/06-category-selection.png) |
 | Complaint details form | [07-category-complaint-form.png](./evidence/07-category-complaint-form.png) |
 | Responsive portal overview | [08-role-portals-final.png](./evidence/08-role-portals-final.png) |
+| Student dashboard with a submitted test case | [09-student-dashboard.png](./evidence/09-student-dashboard.png) |
+| Student case submission and history | [10-student-case-submitted.png](./evidence/10-student-case-submitted.png) |
+| Staff case queue | [11-staff-dashboard.png](./evidence/11-staff-dashboard.png) |
+| Staff case view and management controls | [12-staff-case-view.png](./evidence/12-staff-case-view.png) |
+| Administrator case dashboard | [13-admin-dashboard.png](./evidence/13-admin-dashboard.png) |
+| Administrator user management | [14-admin-user-management.png](./evidence/14-admin-user-management.png) |
+| Administrator audit log | [15-admin-audit-log.png](./evidence/15-admin-audit-log.png) |
 
-These are interface screenshots without case content. Capture additional screenshots after demonstrating case submission and each authenticated role in the assessment environment.
+Screenshots 09–15 use demo accounts and one clearly labelled synthetic case in a separate evidence database; they do not contain real case information and did not modify the live database.
 
 ## Security test targets
 
