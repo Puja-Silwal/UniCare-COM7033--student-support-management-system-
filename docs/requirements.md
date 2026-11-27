@@ -22,7 +22,8 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | FR-6 | Staff can claim an unassigned case and update cases assigned to them. | Staff | Controlled case ownership |
 | FR-7 | Administrators can assign cases, manage users and archive cases. | Administrator | Oversight |
 | FR-8 | Administrators can enable or disable accounts. | Administrator | Account control |
-| FR-9 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
+| FR-9 | Administrators can change user roles, but cannot change their own role. | Administrator | Privilege governance |
+| FR-10 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
 
 ## Security and ethical requirements
 

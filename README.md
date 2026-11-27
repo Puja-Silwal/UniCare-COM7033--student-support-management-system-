@@ -14,6 +14,7 @@ UniCare is a secure Flask and SQLite web application for the Leeds Trinity Unive
 - CSRF protection on state-changing requests
 - Audit logging of security and case events
 - User activation/deactivation by administrators
+- Administrator control of existing user roles
 - Responsive, accessible interface
 
 ## Technology

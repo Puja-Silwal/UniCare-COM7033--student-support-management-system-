@@ -24,7 +24,7 @@ SQLite is appropriate for this prototype because it is serverless, portable and 
 
 - Student: create/view only their own cases
 - Staff: view assigned or unassigned cases, claim an unassigned case, and update cases assigned to them
-- Administrator: user management, assignment and case oversight
+- Administrator: user management and role changes, assignment and case oversight; self-role changes are denied
 
 Staff-only notes are hidden from students by template and route logic. Server-side role checks remain the primary control.
 

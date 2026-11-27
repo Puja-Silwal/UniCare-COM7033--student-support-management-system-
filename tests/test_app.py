@@ -234,3 +234,22 @@ def test_administrator_can_create_and_disable_user(client, app):
     assert response.status_code == 200
     with app.app_context():
         assert not db.session.get(User, user_id).is_active
+
+
+def test_administrator_can_change_user_role(client, app):
+    login(client, "admin")
+    response = client.post("/admin/users/1/role", data={"role": "staff"},
+                          follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        assert db.session.get(User, 1).role == "staff"
+
+
+def test_administrator_cannot_change_own_role(client, app):
+    login(client, "admin")
+    response = client.post("/admin/users/3/role", data={"role": "student"},
+                          follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        admin = User.query.filter_by(username="admin").one()
+        assert admin.role == "administrator"

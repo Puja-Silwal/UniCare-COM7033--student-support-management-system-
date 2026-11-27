@@ -5,7 +5,17 @@
 <div class="table-wrap">
 <table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
 <tbody>{% for user in users %}
-<tr><td>{{ user.full_name }}</td><td>{{ user.username }}</td><td>{{ user.role }}</td><td>{{ 'Active' if user.is_active else 'Disabled' }}</td>
+<tr><td>{{ user.full_name }}</td><td>{{ user.username }}</td><td>
+<form method="post" action="{{ url_for('admin.update_user_role', user_id=user.id) }}" class="role-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <select name="role" aria-label="Role for {{ user.full_name }}">
+    {% for role in ('student', 'staff', 'administrator') %}
+    <option value="{{ role }}" {% if role == user.role %}selected{% endif %}>{{ role|capitalize }}</option>
+    {% endfor %}
+  </select>
+  <button class="link-button" type="submit">Save role</button>
+</form>
+</td><td>{{ 'Active' if user.is_active else 'Disabled' }}</td>
 <td><form method="post" action="{{ url_for('admin.toggle_user', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link-button" type="submit">{{ 'Disable' if user.is_active else 'Enable' }}</button></form></td></tr>
 {% endfor %}</tbody></table>
 </div>

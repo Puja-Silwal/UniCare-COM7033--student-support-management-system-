@@ -51,8 +51,6 @@ def new_user():
 @admin_bp.route("/users/<int:user_id>/toggle", methods=["POST"])
 @role_required("administrator")
 def toggle_user(user_id):
-    from flask_login import current_user
-
     user = db.session.get(User, user_id)
     if not user:
         flash("User not found.", "danger")
@@ -65,6 +63,31 @@ def toggle_user(user_id):
                  f"Active: {user.is_active}")
     db.session.commit()
     flash("User status updated.", "success")
+    return redirect(url_for("admin.users"))
+
+
+@admin_bp.route("/users/<int:user_id>/role", methods=["POST"])
+@role_required("administrator")
+def update_user_role(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash("User not found.", "danger")
+        return redirect(url_for("admin.users"))
+
+    role = request.form.get("role", "")
+    if role not in ("student", "staff", "administrator"):
+        flash("Invalid role.", "danger")
+        return redirect(url_for("admin.users"))
+    if user.id == current_user.id and role != user.role:
+        flash("You cannot change your own role.", "danger")
+        return redirect(url_for("admin.users"))
+
+    old_role = user.role
+    user.role = role
+    record_audit(current_user.id, "USER_ROLE_CHANGED", "User", user.id,
+                 f"Role changed from {old_role} to {role}")
+    db.session.commit()
+    flash("User role updated.", "success")
     return redirect(url_for("admin.users"))
 
 

@@ -17,6 +17,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Staff claim and update | Staff claims an unassigned case before updating it |
 | Staff authorization | Staff cannot claim another staff member's case or forge a reassignment |
 | Administrator workflow | Administrator can create and disable a user |
+| Role administration | Administrator can change another user's role but not their own |
 
 ## Security test targets
 
