@@ -1,0 +1,57 @@
+# Requirements Specification
+
+## Business objectives
+
+BO-1: Replace email and spreadsheets with a central, auditable support-case workflow.
+
+BO-2: Enable students to request support and monitor their own cases.
+
+BO-3: Enable authorised staff to triage, assign and update cases.
+
+BO-4: Enable administrators to manage accounts and obtain an oversight audit trail.
+
+## Functional requirements
+
+| ID | Requirement | Stakeholder | Business need |
+|---|---|---|---|
+| FR-1 | Authenticated users can sign in and out. | All | Accountability |
+| FR-2 | Students can create support requests with category and description. | Student | Case submission |
+| FR-3 | Students can view only their own cases. | Student | Confidentiality |
+| FR-4 | Staff can view assigned or unassigned cases. | Staff | Triage |
+| FR-5 | Staff can update status and internal notes. | Staff | Case management |
+| FR-6 | Administrators can assign cases, manage users and archive cases. | Administrator | Oversight |
+| FR-7 | Administrators can enable or disable accounts. | Administrator | Account control |
+| FR-8 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
+
+## Security and ethical requirements
+
+| ID | Requirement | Threat/risk addressed | Verification |
+|---|---|---|---|
+| SR-1 | Passwords are never stored in plaintext and must meet policy. | Credential theft | Password unit test |
+| SR-2 | CSRF protection is used for state-changing requests. | Cross-site request forgery | Flask-WTF configuration |
+| SR-3 | Server-side role checks restrict every protected operation. | Elevation of privilege | 403 integration tests |
+| SR-4 | Students cannot read or modify another student's case. | Information disclosure | Authorisation test |
+| SR-5 | Sensitive case text is encrypted in SQLite. | Database information disclosure | Encryption implementation review |
+| SR-6 | Sessions expire after 30 minutes and use secure cookie options. | Session hijacking | Configuration test |
+| SR-7 | Input category, status and length values are validated. | Injection and integrity failure | Validation tests |
+| SR-8 | Audit entries record actor, action, target and IP where available. | Repudiation | Audit query review |
+| SR-9 | Data minimisation and purpose limitation are applied to the request form. | Privacy/UK GDPR | Ethical review |
+| SR-10 | Account disablement is available without deleting accountability records. | Abuse and audit loss | Admin workflow test |
+
+## Stakeholder needs
+
+- **Students:** straightforward access, own-case confidentiality, status visibility and clear category selection.
+- **Staff:** queue visibility, assignment control, safe updates and protected internal notes.
+- **Administrators:** user lifecycle control, record oversight, audit review and case closure.
+- **University:** data protection, accountability, availability and operational continuity.
+
+## Data classification
+
+- Restricted: descriptions, internal staff notes, student names and student IDs.
+- Confidential: email addresses, course data and account roles.
+- Internal: case status, category and timestamps.
+- Audit: access and change events. Audit details must not include passwords or secrets.
+
+## Traceability
+
+Each test and threat mitigation is linked through the Threat Model and Test Plan documents. Residual risks remain where controls are policy or operational rather than enforceable by the prototype.
