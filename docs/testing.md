@@ -74,6 +74,21 @@ Screenshots 09–15 use demo accounts and one clearly labelled synthetic case in
 - Input length and allowlists are rejected.
 - Audit entries are created for significant actions.
 
+## STRIDE threat-to-test traceability
+
+The test names below are in `tests/test_app.py`. Results refer to the full 28-test run recorded above; the suite passed on 2026-11-27. A passing test demonstrates the stated scenario only and does not prove that the system is immune to the broader threat.
+
+| STRIDE threat | Business risk | Test evidence | Result and residual risk |
+|---|---|---|---|
+| Spoofing | A person using another user's credentials could access restricted support records. | `test_login_and_password_hash`; `test_role_portal_selection_and_role_matched_login`; `test_invalid_login_and_logout` | Passed. Stolen or weak credentials and the absence of MFA remain risks. |
+| Tampering | A user could alter a request, omit CSRF protection, or forge assignment/status changes. | `test_csrf_rejects_post_without_token`; `test_student_can_edit_new_unassigned_case_and_see_safe_history`; `test_student_case_submission_rejects_invalid_category`; `test_staff_cannot_forge_case_assignment`; `test_sqlite_foreign_keys_reject_orphan_case_notes` | Passed. These tests cover selected request and database integrity controls, not every possible tampering attempt. |
+| Repudiation | A user could dispute a submission or assignment change. | `test_student_can_withdraw_new_case_without_deleting_history` checks the withdrawal audit record; `test_administrator_assignment_changes_are_recorded` checks durable assignment history. | Passed. The tests do not verify every audit event, field, or operational log-retention process. |
+| Information disclosure | A student or staff member could read another person's case or a staff-only note; a database reader could view protected free text. | `test_student_cannot_view_another_students_case`; `test_staff_cannot_view_case_assigned_to_another_staff`; `test_student_can_edit_new_unassigned_case_and_see_safe_history`; `test_student_can_create_case`; `test_staff_can_claim_and_update_unassigned_case` | Passed. Tests verify selected authorization and at-rest encryption behaviours; host compromise or encryption-key exposure remains a risk. |
+| Denial of service | Excessive requests could make support workflows unavailable. | No rate-limit or load test is currently implemented. `test_registration_rejects_invalid_input` checks invalid registration values but does not demonstrate resistance to request flooding. | Not tested. Application-level login throttling and load testing remain outstanding; host-level protections are required. |
+| Elevation of privilege | A student could reach administrator/staff functions, or an account could grant itself unauthorized privileges. | `test_student_cannot_use_staff_or_admin_routes`; `test_role_portal_selection_and_role_matched_login`; `test_administrator_cannot_change_own_role`; `test_staff_cannot_forge_case_assignment` | Passed. The tests cover these routes and role-changing cases, not compromised administrator credentials. |
+
+This mapping records verified coverage and gaps; it does not claim that every STRIDE threat has been mitigated or tested.
+
 ## Command
 
 ```powershell

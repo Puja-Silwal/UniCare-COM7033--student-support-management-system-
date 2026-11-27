@@ -14,6 +14,8 @@ The application uses a modular Flask Blueprint structure:
 
 SQLite is appropriate for this prototype because it is serverless, portable and suitable for the limited assessment workload. It is not a substitute for external database hardening in a production multi-instance deployment.
 
+The live application stores student, staff, administrator, case, and audit records in one SQLite database. Role separation is enforced by application authorization, not by separate role-specific database files. Automated tests use an in-memory database, and synthetic workflow evidence uses a separate database so neither changes live records.
+
 ## Core entities
 
 - User: credentials, role, first name, surname, optional phone number, course, study level and active status
@@ -31,6 +33,117 @@ SQLite is appropriate for this prototype because it is serverless, portable and 
 - Public navigation: role-specific sign-in portals improve clarity, while the submitted portal selection is checked against the stored account role and does not grant privileges
 
 Staff-only notes are hidden from students by route and template logic. Each note is retained as a separate encrypted record instead of replacing prior notes. Case history presents only a restricted, non-sensitive summary to students. Assignment history records both assigning and unassigning actions while `SupportCase.assigned_to_id` remains the current assignment. Withdrawals preserve the case and audit record rather than deleting data. Server-side role checks remain the primary control.
+
+## Data-flow diagram and trust boundaries
+
+The browser is untrusted. The Flask application validates and authorizes requests before accessing SQLite. In a deployed environment, HTTPS is provided by the deployment's reverse proxy; local development does not itself provide HTTPS.
+
+```mermaid
+flowchart LR
+    subgraph TB1["TB-1: Browser / external user"]
+        actor["Student, staff, or administrator"]
+    end
+
+    subgraph TB2["TB-2: Flask application"]
+        routes["Routes and forms"]
+        checks["Authentication, CSRF, role and case-ownership checks"]
+        workflow["Case and account workflows"]
+        protectedFields["SQLAlchemy password-hash and encrypted-text handling"]
+        audit["Audit and case-history recording"]
+    end
+
+    subgraph TB3["TB-3: Persistent data"]
+        sqlite[("SQLite application database<br/>profiles, password hashes, workflow data,<br/>encrypted case descriptions and staff notes")]
+    end
+
+    subgraph TB4["TB-4: Protected server configuration"]
+        keys["SECRET_KEY and ENCRYPTION_KEY<br/>provided through environment configuration"]
+    end
+
+    actor -->|"Credentials and case requests<br/>(HTTPS when deployed)"| routes
+    routes --> checks
+    checks --> workflow
+    workflow --> protectedFields
+    protectedFields -->|"Authorized reads and writes"| sqlite
+    workflow --> audit
+    audit --> sqlite
+    keys -.->|"Session signing and field encryption"| checks
+    keys -.->|"Field encryption and decryption"| protectedFields
+```
+
+## UML class diagram
+
+The diagram shows the persistent entities and their principal relationships. Optional user relationships represent records that can have no author or actor, such as a system-generated audit entry or an unassignment event.
+
+```mermaid
+classDiagram
+    class User {
+        int id
+        string username
+        string role
+        string student_id
+        string course
+        string password_hash
+    }
+
+    class SupportCase {
+        int id
+        int student_id
+        string category
+        EncryptedText description
+        string status
+        int assigned_to_id
+        datetime submission_date
+        datetime last_updated
+    }
+
+    class CaseNote {
+        int id
+        int case_id
+        int author_id
+        EncryptedText note
+        datetime created_at
+    }
+
+    class CaseHistory {
+        int id
+        int case_id
+        int updated_by_id
+        string previous_status
+        string new_status
+        string update_description
+        datetime updated_at
+    }
+
+    class CaseAssignment {
+        int id
+        int case_id
+        int staff_id
+        int assigned_by_id
+        string action
+        datetime assigned_at
+    }
+
+    class AuditLog {
+        int id
+        int actor_id
+        string action
+        string target_type
+        int target_id
+        datetime created_at
+    }
+
+    User "1" --> "0..*" SupportCase : submits
+    User "0..1" --> "0..*" SupportCase : assigned staff
+    SupportCase "1" --> "0..*" CaseNote : has
+    User "0..1" --> "0..*" CaseNote : authors
+    SupportCase "1" --> "0..*" CaseHistory : has
+    User "0..1" --> "0..*" CaseHistory : updates
+    SupportCase "1" --> "0..*" CaseAssignment : records
+    User "0..1" --> "0..*" CaseAssignment : assigned staff
+    User "0..1" --> "0..*" CaseAssignment : assigned by
+    User "0..1" --> "0..*" AuditLog : acts
+```
 
 ## Secure design decisions
 
