@@ -28,7 +28,9 @@ def app():
         db.session.commit()
     yield app
     with app.app_context():
+        db.session.remove()
         db.drop_all()
+        db.engine.dispose()
 
 
 @pytest.fixture
@@ -53,6 +55,21 @@ def test_login_and_password_hash(app):
         assert student.check_password("StudentPass123!")
         assert not student.check_password("wrong-password")
         assert student.password_hash != "StudentPass123!"
+
+
+def test_invalid_login_and_logout(client):
+    response = client.post("/login", data={
+        "username": "student",
+        "password": "incorrect-password",
+    })
+    assert response.status_code == 200
+
+    login(client, "student")
+    response = client.post("/logout")
+    assert response.status_code == 302
+    response = client.get("/dashboard")
+    assert response.status_code == 302
+    assert response.location.startswith("/login?next=")
 
 
 def test_student_can_register_and_sign_in(client, app):
@@ -117,6 +134,31 @@ def test_student_can_create_case(client, app):
     assert response.status_code == 200
     with app.app_context():
         assert SupportCase.query.count() == 1
+        stored_description = db.session.execute(
+            db.text("SELECT description FROM support_case")
+        ).scalar_one()
+        assert stored_description != "I need support with my upcoming assessment and study plan."
+        assert SupportCase.query.one().description == "I need support with my upcoming assessment and study plan."
+
+
+def test_student_cannot_use_staff_or_admin_routes(client):
+    login(client, "student")
+    assert client.get("/admin/users").status_code == 403
+    assert client.post("/cases/1/update", data={
+        "status": "Closed",
+        "internal_notes": "not permitted",
+    }).status_code == 403
+
+
+def test_student_case_submission_rejects_invalid_category(client, app):
+    login(client, "student")
+    response = client.post("/cases/new", data={
+        "category": "Unknown",
+        "description": "This request has a valid length but invalid category.",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert SupportCase.query.count() == 0
 
 
 def test_student_cannot_view_another_students_case(client, app):
