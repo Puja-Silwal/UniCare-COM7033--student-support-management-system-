@@ -55,6 +55,59 @@ def test_login_and_password_hash(app):
         assert student.password_hash != "StudentPass123!"
 
 
+def test_student_can_register_and_sign_in(client, app):
+    response = client.post("/register", data={
+        "full_name": "New Student",
+        "student_id": "U456",
+        "course": "Nursing",
+        "email": "new.student@example.com",
+        "username": "new.student",
+        "password": "NewStudentPass123!",
+    })
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+
+    with app.app_context():
+        user = User.query.filter_by(username="new.student").one()
+        assert user.role == "student"
+        assert user.check_password("NewStudentPass123!")
+        assert user.password_hash != "NewStudentPass123!"
+
+    response = client.post("/login", data={
+        "username": "new.student",
+        "password": "NewStudentPass123!",
+    })
+    assert response.status_code == 302
+
+
+def test_registration_rejects_invalid_input(client, app):
+    response = client.post("/register", data={
+        "full_name": "Invalid Student",
+        "student_id": "U789",
+        "course": "Nursing",
+        "email": "not-an-email",
+        "username": "x",
+        "password": "short",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert User.query.filter_by(student_id="U789").first() is None
+
+
+def test_registration_rejects_duplicate_student_id(client, app):
+    response = client.post("/register", data={
+        "full_name": "Another Student",
+        "student_id": "U123",
+        "course": "Nursing",
+        "email": "another@example.com",
+        "username": "another.student",
+        "password": "AnotherStudentPass123!",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert User.query.filter_by(username="another.student").first() is None
+
+
 def test_student_can_create_case(client, app):
     login(client, "student")
     response = client.post("/cases/new", data={

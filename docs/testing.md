@@ -9,6 +9,9 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Test | Behaviour |
 |---|---|
 | Password hash | Password verifies and plaintext is not stored |
+| Student registration | Valid user is created as student and can sign in |
+| Invalid registration | Invalid email, username or short password is rejected |
+| Duplicate registration | Existing student ID cannot be registered again |
 | Student case creation | Valid case is persisted |
 | Object-level authorisation | Student cannot view another student's case |
 | Staff update | Staff can update an unassigned or assigned case |

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Create student account - UniCare{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <div class="auth-heading">
+    <p class="eyebrow">Leeds Trinity University Student Support Service</p>
+    <h1>Create a student account</h1>
+  </div>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="full_name">Full name</label>
+    <input id="full_name" name="full_name" autocomplete="name" maxlength="150" required>
+    <label for="student_id">Student ID</label>
+    <input id="student_id" name="student_id" maxlength="20" required>
+    <label for="course">Course</label>
+    <input id="course" name="course" maxlength="150" required>
+    <label for="email">University email address</label>
+    <input id="email" type="email" name="email" autocomplete="email" maxlength="254" required>
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+    <p class="field-help">Use at least 12 characters. Accounts created here are student accounts.</p>
+    <button type="submit" class="button primary">Create account</button>
+  </form>
+  <p class="auth-switch">Already registered? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+</section>
+{% endblock %}

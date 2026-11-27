@@ -1,5 +1,9 @@
+import re
+
+from email_validator import EmailNotValidError, validate_email
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.audit import record_audit
@@ -7,6 +11,70 @@ from app.models import User
 
 
 auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    if current_user.is_authenticated:
+        return redirect(url_for("cases.dashboard"))
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip().lower()
+        full_name = request.form.get("full_name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        student_id = request.form.get("student_id", "").strip().upper()
+        course = request.form.get("course", "").strip()
+
+        errors = []
+        if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
+            errors.append("Username must be 3 to 32 characters and use letters, numbers, dots, underscores or hyphens.")
+        if not full_name or len(full_name) > 150:
+            errors.append("Enter your name using no more than 150 characters.")
+        if not student_id or len(student_id) > 20:
+            errors.append("Enter a student ID using no more than 20 characters.")
+        if not course or len(course) > 150:
+            errors.append("Enter your course using no more than 150 characters.")
+        if len(password) < 12 or len(password) > 128:
+            errors.append("Password must be between 12 and 128 characters.")
+        try:
+            email = validate_email(email, check_deliverability=False).normalized
+        except EmailNotValidError:
+            errors.append("Enter a valid email address.")
+
+        if not errors and User.query.filter(
+            (User.username == username)
+            | (User.email == email)
+            | (User.student_id == student_id)
+        ).first():
+            errors.append("That username, email address or student ID is already registered.")
+
+        if errors:
+            for error in errors:
+                flash(error, "danger")
+        else:
+            user = User(
+                username=username,
+                full_name=full_name,
+                email=email,
+                role="student",
+                student_id=student_id,
+                course=course,
+            )
+            user.set_password(password)
+            db.session.add(user)
+            try:
+                db.session.flush()
+                record_audit(user.id, "STUDENT_REGISTERED", "User", user.id)
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                flash("That username, email address or student ID is already registered.", "danger")
+            else:
+                flash("Your student account is ready. Please sign in.", "success")
+                return redirect(url_for("auth.login"))
+
+    return render_template("auth/register.html")
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])

@@ -14,14 +14,15 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 
 | ID | Requirement | Stakeholder | Business need |
 |---|---|---|---|
-| FR-1 | Authenticated users can sign in and out. | All | Accountability |
-| FR-2 | Students can create support requests with category and description. | Student | Case submission |
-| FR-3 | Students can view only their own cases. | Student | Confidentiality |
-| FR-4 | Staff can view assigned or unassigned cases. | Staff | Triage |
-| FR-5 | Staff can update status and internal notes. | Staff | Case management |
-| FR-6 | Administrators can assign cases, manage users and archive cases. | Administrator | Oversight |
-| FR-7 | Administrators can enable or disable accounts. | Administrator | Account control |
-| FR-8 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
+| FR-1 | Students can register an account; public registration always creates a student role. | Student | Self-service access without public privilege assignment |
+| FR-2 | Authenticated users can sign in and out. | All | Accountability |
+| FR-3 | Students can create support requests with category and description. | Student | Case submission |
+| FR-4 | Students can view only their own cases. | Student | Confidentiality |
+| FR-5 | Staff can view assigned or unassigned cases. | Staff | Triage |
+| FR-6 | Staff can update status and internal notes. | Staff | Case management |
+| FR-7 | Administrators can assign cases, manage users and archive cases. | Administrator | Oversight |
+| FR-8 | Administrators can enable or disable accounts. | Administrator | Account control |
+| FR-9 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
 
 ## Security and ethical requirements
 

@@ -14,5 +14,6 @@
     <input id="password" type="password" name="password" autocomplete="current-password" required>
     <button type="submit" class="button primary">Sign in</button>
   </form>
+  <p class="auth-switch">New student? <a href="{{ url_for('auth.register') }}">Create an account</a></p>
 </section>
 {% endblock %}
