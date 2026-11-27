@@ -8,6 +8,7 @@ UniCare is a secure Flask and SQLite web application for the Leeds Trinity Unive
 - Student self-registration with server-side validation
 - Role-based access for student, staff and administrator users
 - Landing page with separate Student, Staff and Admin sign-in portals
+- Compact side-by-side desktop landing page that stacks responsively on small screens
 - Leeds Trinity-inspired campus illustration, university colours and support-area icons
 - Students choose a support category before completing the request form
 - Staff can claim unassigned cases before editing them

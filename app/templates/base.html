@@ -6,7 +6,7 @@
   <title>{% block title %}UniCare{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body>
+<body{% if request.endpoint == 'main.index' %} class="landing-page"{% endif %}>
   <header class="topbar">
     <a class="brand" href="{{ url_for('cases.dashboard') if current_user.is_authenticated else url_for('main.index') }}">
       <img class="brand-logo" src="{{ url_for('static', filename='images/LLU-logo.jpeg') }}" alt="Leeds Trinity University">
