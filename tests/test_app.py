@@ -136,7 +136,7 @@ def test_student_cannot_view_another_students_case(client, app):
     assert response.status_code == 403
 
 
-def test_staff_can_update_unassigned_case(client, app):
+def test_staff_can_claim_and_update_unassigned_case(client, app):
     login(client, "student")
     client.post("/cases/new", data={
         "category": "Financial",
@@ -147,6 +147,8 @@ def test_staff_can_update_unassigned_case(client, app):
     with app.app_context():
         case = SupportCase.query.first()
         case_id = case.id
+    response = client.post(f"/cases/{case_id}/claim", follow_redirects=True)
+    assert response.status_code == 200
     response = client.post(f"/cases/{case_id}/update", data={
         "status": "In Progress",
         "internal_notes": "Confidential staff note",
@@ -155,6 +157,62 @@ def test_staff_can_update_unassigned_case(client, app):
     with app.app_context():
         case = db.session.get(SupportCase, case_id)
         assert case.status == "In Progress"
+        assert case.assigned_to_id == User.query.filter_by(username="staff").one().id
+
+
+def test_staff_cannot_claim_case_assigned_to_another_staff(client, app):
+    login(client, "student")
+    client.post("/cases/new", data={
+        "category": "Academic",
+        "description": "I need support with my upcoming assessment and study plan.",
+    })
+    with app.app_context():
+        other_staff = User(username="otherstaff", full_name="Other Staff",
+                           email="otherstaff@example.com", role="staff")
+        other_staff.set_password("OtherStaffPass123!")
+        db.session.add(other_staff)
+        db.session.flush()
+        case = SupportCase.query.first()
+        case.assigned_to_id = other_staff.id
+        case_id = case.id
+        db.session.commit()
+
+    client.post("/logout")
+    login(client, "staff")
+    response = client.post(f"/cases/{case_id}/claim")
+    assert response.status_code == 403
+
+
+def test_staff_cannot_forge_case_assignment(client, app):
+    login(client, "student")
+    client.post("/cases/new", data={
+        "category": "Academic",
+        "description": "I need support with my upcoming assessment and study plan.",
+    })
+    with app.app_context():
+        staff_user = User.query.filter_by(username="staff").one()
+        case = SupportCase.query.first()
+        case.assigned_to_id = staff_user.id
+        case_id = case.id
+        db.session.commit()
+        other_staff = User(username="otherstaff", full_name="Other Staff",
+                           email="otherstaff@example.com", role="staff")
+        other_staff.set_password("OtherStaffPass123!")
+        db.session.add(other_staff)
+        db.session.commit()
+        other_staff_id = other_staff.id
+
+    client.post("/logout")
+    login(client, "staff")
+    response = client.post(f"/cases/{case_id}/update", data={
+        "status": "In Progress",
+        "internal_notes": "Case update",
+        "assigned_to_id": str(other_staff_id),
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        case = db.session.get(SupportCase, case_id)
+        assert case.assigned_to_id == User.query.filter_by(username="staff").one().id
 
 
 def test_administrator_can_create_and_disable_user(client, app):

@@ -65,18 +65,44 @@ def view_case(case_id):
     return render_template("cases/detail.html", case=case, statuses=STATUSES, staff=staff)
 
 
+@cases_bp.route("/cases/<int:case_id>/claim", methods=["POST"])
+@role_required("staff")
+def claim_case(case_id):
+    case = db.session.get(SupportCase, case_id)
+    if not case:
+        abort(404)
+    if case.assigned_to_id == current_user.id:
+        flash("This case is already assigned to you.", "info")
+        return redirect(url_for("cases.view_case", case_id=case_id))
+    if case.assigned_to_id is not None:
+        abort(403)
+
+    result = db.session.execute(
+        db.update(SupportCase)
+        .where(SupportCase.id == case_id, SupportCase.assigned_to_id.is_(None))
+        .values(assigned_to_id=current_user.id)
+    )
+    if result.rowcount != 1:
+        db.session.rollback()
+        abort(409)
+
+    record_audit(current_user.id, "CASE_CLAIMED", "SupportCase", case_id)
+    db.session.commit()
+    flash("Case assigned to you.", "success")
+    return redirect(url_for("cases.view_case", case_id=case_id))
+
+
 @cases_bp.route("/cases/<int:case_id>/update", methods=["POST"])
 @role_required("staff", "administrator")
 def update_case(case_id):
     case = db.session.get(SupportCase, case_id)
     if not case:
         abort(404)
-    if current_user.role == "staff" and case.assigned_to_id not in (None, current_user.id):
+    if current_user.role == "staff" and case.assigned_to_id != current_user.id:
         abort(403)
 
     status = request.form.get("status", "")
     notes = request.form.get("internal_notes", "").strip()
-    assigned_to_id = request.form.get("assigned_to_id", "").strip()
 
     if status not in STATUSES:
         flash("Invalid case status.", "danger")
@@ -85,19 +111,27 @@ def update_case(case_id):
         flash("Internal notes must be 5,000 characters or fewer.", "danger")
         return redirect(url_for("cases.view_case", case_id=case_id))
 
-    if assigned_to_id:
-        assignee = db.session.get(User, int(assigned_to_id))
-        if not assignee or assignee.role != "staff" or not assignee.is_active:
-            flash("Invalid support staff member.", "danger")
-            return redirect(url_for("cases.view_case", case_id=case_id))
-        case.assigned_to_id = assignee.id
-    elif current_user.role == "administrator":
-        case.assigned_to_id = None
+    assignment_detail = ""
+    if current_user.role == "administrator":
+        assigned_to_id = request.form.get("assigned_to_id", "").strip()
+        if assigned_to_id:
+            if not assigned_to_id.isdecimal():
+                flash("Invalid support staff member.", "danger")
+                return redirect(url_for("cases.view_case", case_id=case_id))
+            assignee = db.session.get(User, int(assigned_to_id))
+            if not assignee or assignee.role != "staff" or not assignee.is_active:
+                flash("Invalid support staff member.", "danger")
+                return redirect(url_for("cases.view_case", case_id=case_id))
+            case.assigned_to_id = assignee.id
+            assignment_detail = f"; assigned to staff user {assignee.id}"
+        else:
+            case.assigned_to_id = None
+            assignment_detail = "; unassigned"
 
     case.status = status
     case.internal_notes = notes or None
     record_audit(current_user.id, "CASE_UPDATED", "SupportCase", case.id,
-                 f"Status changed to {status}")
+                 f"Status changed to {status}{assignment_detail}")
     db.session.commit()
     flash("Case updated successfully.", "success")
     return redirect(url_for("cases.view_case", case_id=case_id))

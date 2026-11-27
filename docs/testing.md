@@ -14,7 +14,8 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Duplicate registration | Existing student ID cannot be registered again |
 | Student case creation | Valid case is persisted |
 | Object-level authorisation | Student cannot view another student's case |
-| Staff update | Staff can update an unassigned or assigned case |
+| Staff claim and update | Staff claims an unassigned case before updating it |
+| Staff authorization | Staff cannot claim another staff member's case or forge a reassignment |
 | Administrator workflow | Administrator can create and disable a user |
 
 ## Security test targets

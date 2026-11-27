@@ -8,6 +8,7 @@
       <dt>Student</dt><dd>{{ case.student.full_name }}</dd>
       <dt>Category</dt><dd>{{ case.category }}</dd>
       <dt>Status</dt><dd>{{ case.status }}</dd>
+      <dt>Assigned support</dt><dd>{{ case.assigned_to.full_name if case.assigned_to else 'Unassigned' }}</dd>
       <dt>Submitted</dt><dd>{{ case.submission_date.strftime('%d %b %Y, %H:%M') }}</dd>
     </dl>
     <h2>Request details</h2>
@@ -16,6 +17,13 @@
   {% if current_user.role in ('staff', 'administrator') %}
   <section class="panel">
     <h2>Case management</h2>
+    {% if current_user.role == 'staff' and case.assigned_to_id is none %}
+    <form method="post" action="{{ url_for('cases.claim_case', case_id=case.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="button primary">Assign this case to me</button>
+    </form>
+    <p class="field-help">Claim this case before making updates.</p>
+    {% endif %}
     <form method="post" action="{{ url_for('cases.update_case', case_id=case.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="status">Status</label>

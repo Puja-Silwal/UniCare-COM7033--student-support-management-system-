@@ -23,7 +23,7 @@ TB-4 — **Administrator boundary:** high-impact account and audit functions.
 | Threat | Scenario | Mitigation | Residual risk |
 |---|---|---|---|
 | Spoofing | Attacker uses stolen credentials | scrypt password hashes, account disablement, session expiry | Weak or leaked passwords remain possible |
-| Tampering | Client alters status, ownership or another user's case | Server-side allowlists, role checks and CSRF tokens | A compromised staff/admin account |
+| Tampering | Client alters status, ownership or another user's case | Server-side allowlists, role checks, CSRF tokens and atomic claim of unassigned cases | A compromised staff/admin account |
 | Repudiation | User denies submitting or changing a record | Audit actor, action, target, IP and timestamp | Audit log local to the server |
 | Information disclosure | Students, staff or databases read protected records | Least-privilege views, encrypted restricted text, cookie hardening | Browser/host compromise and key compromise |
 | Denial of service | Excessive login or oversized request | Field limits, short sessions and host controls | No rate limiting or request throttle |
@@ -34,6 +34,7 @@ TB-4 — **Administrator boundary:** high-impact account and audit functions.
 - Authentication and password storage: SR-1
 - CSRF and input validation: SR-2, SR-7
 - Role-based access and object-level authorisation: SR-3, SR-4
+- Staff claim an unassigned case before editing; staff cannot set another assignee through a forged form field.
 - Encryption: SR-5
 - Session controls: SR-6
 - Auditability: SR-8
