@@ -1,0 +1,75 @@
+from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask_login import current_user
+
+from app import db
+from app.audit import record_audit
+from app.decorators import role_required
+from app.models import AuditLog, User
+
+
+admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
+
+
+@admin_bp.route("/users")
+@role_required("administrator")
+def users():
+    all_users = User.query.order_by(User.full_name).all()
+    return render_template("admin/users.html", users=all_users)
+
+
+@admin_bp.route("/users/new", methods=["GET", "POST"])
+@role_required("administrator")
+def new_user():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        full_name = request.form.get("full_name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        role = request.form.get("role", "")
+        password = request.form.get("password", "")
+        student_id = request.form.get("student_id", "").strip() or None
+        course = request.form.get("course", "").strip() or None
+
+        if len(username) < 3 or len(full_name) < 2 or len(password) < 12:
+            flash("Use a username of 3+ characters and password of 12+ characters.", "danger")
+        elif role not in ("student", "staff", "administrator"):
+            flash("Invalid role.", "danger")
+        elif User.query.filter((User.username == username) | (User.email == email)).first():
+            flash("Username or email already exists.", "danger")
+        else:
+            user = User(username=username, full_name=full_name, email=email, role=role,
+                        student_id=student_id, course=course)
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+            record_audit(current_user.id, "USER_CREATED", "User", user.id)
+            db.session.commit()
+            flash("User created successfully.", "success")
+            return redirect(url_for("admin.users"))
+    return render_template("admin/new_user.html")
+
+
+@admin_bp.route("/users/<int:user_id>/toggle", methods=["POST"])
+@role_required("administrator")
+def toggle_user(user_id):
+    from flask_login import current_user
+
+    user = db.session.get(User, user_id)
+    if not user:
+        flash("User not found.", "danger")
+        return redirect(url_for("admin.users"))
+    if user.id == current_user.id:
+        flash("You cannot deactivate your own account.", "danger")
+        return redirect(url_for("admin.users"))
+    user.is_active = not user.is_active
+    record_audit(current_user.id, "USER_STATUS_CHANGED", "User", user.id,
+                 f"Active: {user.is_active}")
+    db.session.commit()
+    flash("User status updated.", "success")
+    return redirect(url_for("admin.users"))
+
+
+@admin_bp.route("/audit")
+@role_required("administrator")
+def audit():
+    entries = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(500).all()
+    return render_template("admin/audit.html", entries=entries)
