@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">Welcome, {{ current_user.full_name }}</p>
+    <h1>{% if current_user.role == 'student' %}My support requests{% else %}Support cases{% endif %}</h1>
+  </div>
+  {% if current_user.role == 'student' %}
+  <a class="button primary" href="{{ url_for('cases.new_case') }}">New request</a>
+  {% endif %}
+</div>
+{% if cases %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Submitted</th><th>Updated</th><th></th></tr></thead>
+  <tbody>
+  {% for case in cases %}
+  <tr>
+    <td>#{{ case.id }}</td>
+    <td>{{ case.category }}</td>
+    <td><span class="status status-{{ case.status|lower|replace(' ', '-') }}">{{ case.status }}</span></td>
+    <td>{{ case.submission_date.strftime('%d %b %Y') }}</td>
+    <td>{{ case.last_updated.strftime('%d %b %Y') }}</td>
+    <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=case.id) }}">View</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<section class="empty-state">
+  <h2>No support cases found</h2>
+  {% if current_user.role == 'student' %}<p>Submit a request if you need support.</p>{% else %}<p>There are no cases needing your attention.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

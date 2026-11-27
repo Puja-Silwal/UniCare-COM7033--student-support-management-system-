@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Audit log - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Audit log</h1></div>
+<div class="table-wrap">
+<table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead>
+<tbody>{% for entry in entries %}<tr><td>{{ entry.created_at.strftime('%d %b %Y %H:%M') }}</td><td>{{ entry.actor.full_name if entry.actor else 'System' }}</td><td>{{ entry.action }}</td><td>{{ entry.target_type }}{% if entry.target_id %} #{{ entry.target_id }}{% endif %}</td><td>{{ entry.details or '-' }}</td><td>{{ entry.ip_address or '-' }}</td></tr>{% endfor %}</tbody></table>
+</div>
+{% endblock %}

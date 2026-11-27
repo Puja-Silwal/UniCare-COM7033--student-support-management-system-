@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}New support request - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>New support request</h1></div>
+<section class="panel form-panel">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="category">Support category</label>
+    <select id="category" name="category" required>
+      <option value="">Choose a category</option>
+      {% for category in categories %}
+      <option value="{{ category }}">{{ category }}</option>
+      {% endfor %}
+    </select>
+    <label for="description">How can we support you?</label>
+    <textarea id="description" name="description" rows="8" minlength="20" maxlength="5000" required></textarea>
+    <p class="field-help">Do not include passwords or highly sensitive documents in this text.</p>
+    <button type="submit" class="button primary">Submit request</button>
+  </form>
+</section>
+{% endblock %}

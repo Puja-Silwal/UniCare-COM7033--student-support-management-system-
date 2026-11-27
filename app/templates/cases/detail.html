@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Case #{{ case.id }} - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Support case #{{ case.id }}</h1></div>
+<div class="detail-grid">
+  <section class="panel">
+    <dl class="case-details">
+      <dt>Student</dt><dd>{{ case.student.full_name }}</dd>
+      <dt>Category</dt><dd>{{ case.category }}</dd>
+      <dt>Status</dt><dd>{{ case.status }}</dd>
+      <dt>Submitted</dt><dd>{{ case.submission_date.strftime('%d %b %Y, %H:%M') }}</dd>
+    </dl>
+    <h2>Request details</h2>
+    <p class="description">{{ case.description }}</p>
+  </section>
+  {% if current_user.role in ('staff', 'administrator') %}
+  <section class="panel">
+    <h2>Case management</h2>
+    <form method="post" action="{{ url_for('cases.update_case', case_id=case.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        {% for status in statuses %}
+        <option value="{{ status }}" {% if status == case.status %}selected{% endif %}>{{ status }}</option>
+        {% endfor %}
+      </select>
+      {% if current_user.role == 'administrator' %}
+      <label for="assigned_to_id">Assigned support</label>
+      <select id="assigned_to_id" name="assigned_to_id">
+        <option value="">Unassigned</option>
+        {% for member in staff %}
+        <option value="{{ member.id }}" {% if case.assigned_to_id == member.id %}selected{% endif %}>{{ member.full_name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <label for="internal_notes">Internal staff notes</label>
+      <textarea id="internal_notes" name="internal_notes" rows="7" maxlength="5000">{{ case.internal_notes or '' }}</textarea>
+      <button type="submit" class="button primary">Save changes</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

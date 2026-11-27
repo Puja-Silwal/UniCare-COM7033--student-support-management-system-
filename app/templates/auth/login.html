@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign in - UniCare{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <div class="auth-heading">
+    <p class="eyebrow">Student Support Service</p>
+    <h1>Sign in to UniCare</h1>
+  </div>
+  <form method="post" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required maxlength="100">
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required>
+    <button type="submit" class="button primary">Sign in</button>
+  </form>
+</section>
+{% endblock %}

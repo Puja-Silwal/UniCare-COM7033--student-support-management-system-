@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}UniCare{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('cases.dashboard') if current_user.is_authenticated else url_for('auth.login') }}">
+      <span class="brand-mark">U</span><span>UniCare</span>
+    </a>
+    {% if current_user.is_authenticated %}
+    <nav aria-label="Main navigation">
+      <a href="{{ url_for('cases.dashboard') }}">Dashboard</a>
+      {% if current_user.role == 'student' %}
+      <a href="{{ url_for('cases.new_case') }}">New request</a>
+      {% endif %}
+      {% if current_user.role == 'administrator' %}
+      <a href="{{ url_for('admin.users') }}">Users</a>
+      <a href="{{ url_for('admin.audit') }}">Audit log</a>
+      {% endif %}
+      <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="link-button">Logout</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ category }}" role="alert">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer><span>Student Support Service</span><span>Secure case management</span></footer>
+</body>
+</html>
