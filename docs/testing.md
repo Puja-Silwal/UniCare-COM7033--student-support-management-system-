@@ -35,7 +35,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 ## Latest run
 
-`python -m pytest -q` completed with **28 passed** after the SQL schema changes.
+On 2026-11-27, `.venv\Scripts\python.exe -m pytest -q` completed with **28 passed in 68.38 seconds**.
 
 ## Screenshot evidence
 
