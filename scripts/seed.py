@@ -17,7 +17,7 @@ with app.app_context():
          "UniCareAdmin123!", None, None),
         ("staff", "Alex Morgan", "staff@unicare.local", "staff",
          "UniCareStaff123!", None, None),
-        ("student", "Jamie Taylor", "student@unicare.local", "student",
+        ("student", "Puja Silwal", "puja.silwal@leedstrinity.ac.uk", "student",
          "UniCareStudent123!", "U100001", "Computer Science"),
     ]
 
@@ -28,6 +28,13 @@ with app.app_context():
                         student_id=student_id, course=course)
             user.set_password(password)
             db.session.add(user)
+        else:
+            user.full_name = name
+            user.email = email
+            if student_id is not None:
+                user.student_id = student_id
+            if course is not None:
+                user.course = course
     db.session.commit()
     print("Seed accounts created:")
     print("  administrator: admin / UniCareAdmin123!")

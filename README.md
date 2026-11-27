@@ -1,6 +1,6 @@
 # UniCare Student Support Case Management
 
-UniCare is a secure Flask and SQLite web application for a university Student Support Service. Students can submit support requests; staff manage assigned cases; administrators manage users and oversight.
+UniCare is a secure Flask and SQLite web application for the Leeds Trinity University Student Support Service. Students can submit support requests; staff manage assigned cases; administrators manage users and oversight.
 
 ## Features
 
