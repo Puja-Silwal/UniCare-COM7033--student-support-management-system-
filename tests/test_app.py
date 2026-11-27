@@ -72,6 +72,26 @@ def test_invalid_login_and_logout(client):
     assert response.location.startswith("/login?next=")
 
 
+def test_csrf_rejects_post_without_token():
+    csrf_app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SECRET_KEY": "csrf-test-secret",
+        "WTF_CSRF_ENABLED": True,
+    })
+    try:
+        response = csrf_app.test_client().post("/login", data={
+            "username": "student",
+            "password": "StudentPass123!",
+        })
+        assert response.status_code == 400
+    finally:
+        with csrf_app.app_context():
+            db.session.remove()
+            db.drop_all()
+            db.engine.dispose()
+
+
 def test_student_can_register_and_sign_in(client, app):
     response = client.post("/register", data={
         "full_name": "New Student",
@@ -223,6 +243,28 @@ def test_staff_cannot_claim_case_assigned_to_another_staff(client, app):
     login(client, "staff")
     response = client.post(f"/cases/{case_id}/claim")
     assert response.status_code == 403
+
+
+def test_staff_cannot_view_case_assigned_to_another_staff(client, app):
+    login(client, "student")
+    client.post("/cases/new", data={
+        "category": "Academic",
+        "description": "I need support with my upcoming assessment and study plan.",
+    })
+    with app.app_context():
+        other_staff = User(username="otherstaff", full_name="Other Staff",
+                           email="otherstaff@example.com", role="staff")
+        other_staff.set_password("OtherStaffPass123!")
+        db.session.add(other_staff)
+        db.session.flush()
+        case = SupportCase.query.one()
+        case.assigned_to_id = other_staff.id
+        case_id = case.id
+        db.session.commit()
+
+    client.post("/logout")
+    login(client, "staff")
+    assert client.get(f"/cases/{case_id}").status_code == 403
 
 
 def test_staff_cannot_forge_case_assignment(client, app):

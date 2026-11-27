@@ -18,7 +18,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Object-level authorisation | Student cannot view another student's case |
 | Role restrictions | Student cannot use staff update or administrator routes |
 | Staff claim and update | Staff claims an unassigned case before updating it |
-| Staff authorization | Staff cannot claim another staff member's case or forge a reassignment |
+| Staff authorization | Staff cannot view or claim another staff member's case or forge a reassignment |
 | Administrator workflow | Administrator can create and disable a user |
 | Role administration | Administrator can change another user's role but not their own |
 
@@ -27,6 +27,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 - Invalid credentials do not authenticate.
 - Unauthenticated users are redirected to login after logout.
 - Student routes reject another student's case with 403.
+- Staff routes reject cases assigned to another staff member with 403.
 - Case descriptions are encrypted in the database and decrypted when read by the application.
 - Staff routes reject cases assigned to another staff member.
 - Administrator routes reject student and staff roles.
