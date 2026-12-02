@@ -27,11 +27,25 @@ with app.app_context():
     db.create_all()
 
     accounts = [
-        ("admin", "Demo", "Administrator", "admin@example.test", "administrator",
-         None, None),
+        (
+            "admin",
+            "Demo",
+            "Administrator",
+            "admin@example.test",
+            "administrator",
+            None,
+            None,
+        ),
         ("staff", "Demo", "Staff", "staff@example.test", "staff", None, None),
-        ("student", "Demo", "Student", "student@example.test", "student",
-         "DEMO1001", "Computer Science"),
+        (
+            "student",
+            "Demo",
+            "Student",
+            "student@example.test",
+            "student",
+            "DEMO1001",
+            "Computer Science",
+        ),
     ]
 
     created_accounts = []

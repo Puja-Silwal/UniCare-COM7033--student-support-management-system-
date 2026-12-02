@@ -13,6 +13,7 @@ def role_required(*roles):
             if current_user.role not in roles:
                 abort(403)
             return view(*args, **kwargs)
-        return wrapped_view
-    return decorator
 
+        return wrapped_view
+
+    return decorator

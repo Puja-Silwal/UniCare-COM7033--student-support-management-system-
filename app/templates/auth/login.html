@@ -12,7 +12,13 @@
     <label for="username">Username</label>
     <input id="username" name="username" autocomplete="username" required maxlength="100">
     <label for="password">Password</label>
-    <input id="password" type="password" name="password" autocomplete="current-password" required>
+    <div class="password-control">
+      <input id="password" type="password" name="password" autocomplete="current-password" required>
+      <button class="password-toggle" type="button" data-password-toggle aria-controls="password" aria-label="Show password">Show</button>
+    </div>
+    <label for="mfa_code">Authenticator or recovery code</label>
+    <input id="mfa_code" name="mfa_code" autocomplete="one-time-code" aria-describedby="mfa-help">
+    <p id="mfa-help" class="field-help">Required if multi-factor authentication is enabled for your account.</p>
     <button type="submit" class="button primary">Sign in</button>
   </form>
   {% if selected_role == 'student' or not selected_role %}

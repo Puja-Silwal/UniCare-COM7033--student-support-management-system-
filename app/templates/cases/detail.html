@@ -8,7 +8,9 @@
       <dt>Student</dt><dd>{{ case.student.full_name }}</dd>
       <dt>Category</dt><dd>{{ case.category }}</dd>
       <dt>Status</dt><dd>{{ case.status }}</dd>
+      <dt>Priority</dt><dd>{{ case.priority }}</dd>
       <dt>Assigned support</dt><dd>{{ case.assigned_to.full_name if case.assigned_to else 'Unassigned' }}</dd>
+      <dt>Sharing preference</dt><dd>{{ 'Consent given' if case.consent_to_share else 'No consent given' }}</dd>
       <dt>Submitted</dt><dd>{{ case.submission_date.strftime('%d %b %Y, %H:%M') }}</dd>
     </dl>
     <h2>Request details</h2>
@@ -41,6 +43,12 @@
       <select id="status" name="status">
         {% for status in statuses %}
         <option value="{{ status }}" {% if status == case.status %}selected{% endif %}>{{ status }}</option>
+        {% endfor %}
+      </select>
+      <label for="priority">Priority</label>
+      <select id="priority" name="priority">
+        {% for priority in ['Low', 'Normal', 'High'] %}
+        <option value="{{ priority }}" {% if priority == case.priority %}selected{% endif %}>{{ priority }}</option>
         {% endfor %}
       </select>
       {% if current_user.role == 'administrator' %}
@@ -87,6 +95,45 @@
   </section>
   {% endif %}
 </div>
+{% if current_user.role == 'student' %}
+<section class="panel">
+  <h2>Sharing preference</h2>
+  <p>Choose whether relevant details may be shared with other university support services when needed to help with this request.</p>
+  <form method="post" action="{{ url_for('cases.update_sharing_consent', case_id=case.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="checkbox-field">
+      <input type="checkbox" name="consent_to_share" value="yes" {% if case.consent_to_share %}checked{% endif %}>
+      I consent to relevant details being shared for this request.
+    </label>
+    <button type="submit" class="button secondary">Save sharing preference</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>Messages</h2>
+  {% if messages %}
+  <div class="staff-records">
+    {% for message in messages %}
+    <article class="staff-record">
+      <p>{{ message.message }}</p>
+      <small>{{ message.author.full_name if message.author else 'Support team' }} · {{ message.created_at.strftime('%d %b %Y, %H:%M') }}</small>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p>No messages yet.</p>
+  {% endif %}
+  {% if can_message %}
+  <form method="post" action="{{ url_for('cases.send_message', case_id=case.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="message">Send a message</label>
+    <textarea id="message" name="message" rows="4" maxlength="5000" required></textarea>
+    <button type="submit" class="button primary">Send message</button>
+  </form>
+  {% else %}
+  <p class="field-help">Messaging is unavailable for this case in its current state or assignment.</p>
+  {% endif %}
+</section>
 <section class="panel history-panel">
   <h2>Case history</h2>
   {% if history %}

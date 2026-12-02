@@ -10,9 +10,6 @@ class EncryptedText(TypeDecorator):
     impl = Text
     cache_ok = True
 
-    def __init__(self):
-        super().__init__()
-
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
@@ -22,7 +19,11 @@ class EncryptedText(TypeDecorator):
         if value is None:
             return None
         try:
-            return Fernet(self._fernet_key()).decrypt(value.encode("ascii")).decode("utf-8")
+            return (
+                Fernet(self._fernet_key())
+                .decrypt(value.encode("ascii"))
+                .decode("utf-8")
+            )
         except (InvalidToken, UnicodeDecodeError, ValueError):
             raise RuntimeError("Protected data could not be decrypted.")
 
@@ -31,6 +32,7 @@ class EncryptedText(TypeDecorator):
         if not key:
             raise RuntimeError("ENCRYPTION_KEY is not configured.")
         try:
+            # Fernet requires a URL-safe 32-byte key derived from the configured secret.
             return base64.urlsafe_b64encode(
                 hashlib.sha256(key.encode("utf-8")).digest()
             )

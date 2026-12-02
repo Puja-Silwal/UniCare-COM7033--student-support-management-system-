@@ -16,8 +16,16 @@
       {% endfor %}
     </select>
     <label for="description">How can we support you?</label>
-    <textarea id="description" name="description" rows="8" minlength="20" maxlength="5000" required>{{ form_description }}</textarea>
-    <p class="field-help">Do not include passwords or highly sensitive documents in this text.</p>
+    <textarea id="description" name="description" rows="8" minlength="20" maxlength="5000" data-character-counter="description-count" aria-describedby="description-help description-count" required>{{ form_description }}</textarea>
+    <p id="description-help" class="field-help">Do not include passwords or highly sensitive documents in this text.</p>
+    <p id="description-count" class="character-count">Minimum 20 characters. Maximum 5,000.</p>
+    {% if not case %}
+    <label class="checkbox-field">
+      <input type="checkbox" name="consent_to_share" value="yes">
+      I consent to relevant details being shared with other university support services when needed to help with this request.
+    </label>
+    <p class="field-help">This is optional and can be changed later. Your assigned support team can still manage your request.</p>
+    {% endif %}
     <button type="submit" class="button primary">{% if case %}Save changes{% else %}Submit request{% endif %}</button>
   </form>
 </section>

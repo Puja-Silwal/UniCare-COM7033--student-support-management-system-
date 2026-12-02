@@ -31,7 +31,10 @@
     <label for="username">Username</label>
     <input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" required>
     <label for="password">Password</label>
-    <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+    <div class="password-control">
+      <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <button class="password-toggle" type="button" data-password-toggle aria-controls="password" aria-label="Show password">Show</button>
+    </div>
     <p class="field-help">Use at least 12 characters. Accounts created here are student accounts.</p>
     <button type="submit" class="button primary">Create account</button>
   </form>

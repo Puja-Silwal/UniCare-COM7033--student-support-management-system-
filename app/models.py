@@ -22,6 +22,12 @@ class User(UserMixin, db.Model):
     course = db.Column(db.String(150), nullable=True)
     study_level = db.Column(db.String(50), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    failed_login_attempts = db.Column(db.Integer, nullable=False, default=0)
+    locked_until = db.Column(db.DateTime, nullable=True)
+    session_version = db.Column(db.Integer, nullable=False, default=0)
+    mfa_secret = db.Column(EncryptedText(), nullable=True)
+    mfa_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    mfa_last_counter = db.Column(db.Integer, nullable=False, default=-1)
     created_at = db.Column(
         db.DateTime,
         nullable=False,
@@ -30,7 +36,9 @@ class User(UserMixin, db.Model):
 
     @hybrid_property
     def full_name(self):
-        return " ".join(part for part in (self.first_name, self.surname) if part).strip()
+        return " ".join(
+            part for part in (self.first_name, self.surname) if part
+        ).strip()
 
     @full_name.setter
     def full_name(self, value):
@@ -48,9 +56,25 @@ class User(UserMixin, db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
 
-    @property
-    def active(self):
-        return bool(self.is_active)
+
+class MFARecoveryCode(db.Model):
+    __tablename__ = "mfa_recovery_codes"
+    __table_args__ = (
+        Index("ix_mfa_recovery_codes_user", "user_id"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False
+    )
+    code_hash = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    user = db.relationship("User")
 
 
 class SupportCase(db.Model):
@@ -65,6 +89,8 @@ class SupportCase(db.Model):
     description = db.Column(EncryptedText(), nullable=False)
     status = db.Column(db.String(30), nullable=False, default="New")
     assigned_to_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    priority = db.Column(db.String(20), nullable=False, default="Normal")
+    consent_to_share = db.Column(db.Boolean, nullable=False, default=False)
     submission_date = db.Column(
         db.DateTime,
         nullable=False,
@@ -77,11 +103,44 @@ class SupportCase(db.Model):
         onupdate=lambda: datetime.now(timezone.utc),
     )
 
-    student = db.relationship("User", foreign_keys=[student_id], backref="support_cases")
+    student = db.relationship(
+        "User", foreign_keys=[student_id], backref="support_cases"
+    )
     assigned_to = db.relationship("User", foreign_keys=[assigned_to_id])
-    notes = db.relationship("CaseNote", back_populates="case", order_by="CaseNote.created_at")
-    history = db.relationship("CaseHistory", back_populates="case", order_by="CaseHistory.updated_at")
-    assignments = db.relationship("CaseAssignment", back_populates="case", order_by="CaseAssignment.assigned_at")
+    notes = db.relationship(
+        "CaseNote", back_populates="case", order_by="CaseNote.created_at"
+    )
+    history = db.relationship(
+        "CaseHistory", back_populates="case", order_by="CaseHistory.updated_at"
+    )
+    assignments = db.relationship(
+        "CaseAssignment", back_populates="case", order_by="CaseAssignment.assigned_at"
+    )
+    messages = db.relationship(
+        "CaseMessage",
+        back_populates="case",
+        order_by="(CaseMessage.created_at, CaseMessage.id)",
+    )
+
+
+class CaseMessage(db.Model):
+    __tablename__ = "case_messages"
+    __table_args__ = (Index("ix_case_messages_case_created", "case_id", "created_at"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    case_id = db.Column(
+        db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False
+    )
+    author_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    message = db.Column(EncryptedText(), nullable=False)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    case = db.relationship("SupportCase", back_populates="messages")
+    author = db.relationship("User")
 
 
 class CaseNote(db.Model):
@@ -89,7 +148,9 @@ class CaseNote(db.Model):
     __table_args__ = (Index("ix_case_notes_case_created", "case_id", "created_at"),)
 
     id = db.Column(db.Integer, primary_key=True)
-    case_id = db.Column(db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False)
+    case_id = db.Column(
+        db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False
+    )
     author_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     note = db.Column(EncryptedText(), nullable=False)
     created_at = db.Column(
@@ -107,7 +168,9 @@ class CaseHistory(db.Model):
     __table_args__ = (Index("ix_case_history_case_updated", "case_id", "updated_at"),)
 
     id = db.Column(db.Integer, primary_key=True)
-    case_id = db.Column(db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False)
+    case_id = db.Column(
+        db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False
+    )
     updated_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     previous_status = db.Column(db.String(30), nullable=True)
     new_status = db.Column(db.String(30), nullable=True)
@@ -125,12 +188,16 @@ class CaseHistory(db.Model):
 class CaseAssignment(db.Model):
     __tablename__ = "case_assignments"
     __table_args__ = (
-        CheckConstraint("action IN ('assigned', 'unassigned')", name="ck_case_assignment_action"),
+        CheckConstraint(
+            "action IN ('assigned', 'unassigned')", name="ck_case_assignment_action"
+        ),
         Index("ix_case_assignments_case_assigned", "case_id", "assigned_at"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    case_id = db.Column(db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False)
+    case_id = db.Column(
+        db.Integer, db.ForeignKey("support_case.id", ondelete="CASCADE"), nullable=False
+    )
     staff_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     assigned_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     action = db.Column(db.String(20), nullable=False)
@@ -146,22 +213,23 @@ class CaseAssignment(db.Model):
 
 
 class AuditLog(db.Model):
+    __bind_key__ = "audit"
     __table_args__ = (
         Index("ix_audit_log_target_created", "target_type", "target_id", "created_at"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    actor_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    # This ID refers to the operational database; SQLite binds cannot enforce a cross-file FK.
+    actor_id = db.Column(db.Integer, nullable=True)
     action = db.Column(db.String(100), nullable=False)
     target_type = db.Column(db.String(50), nullable=False)
     target_id = db.Column(db.Integer, nullable=True)
     details = db.Column(db.Text, nullable=True)
+    previous_hash = db.Column(db.String(64), nullable=True)
+    entry_hash = db.Column(db.String(64), nullable=True)
     created_at = db.Column(
         db.DateTime,
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
     )
     ip_address = db.Column(db.String(45), nullable=True)
-
-    actor = db.relationship("User")
-

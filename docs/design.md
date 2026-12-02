@@ -14,12 +14,15 @@ The application uses a modular Flask Blueprint structure:
 
 SQLite is appropriate for this prototype because it is serverless, portable and suitable for the limited assessment workload. It is not a substitute for external database hardening in a production multi-instance deployment.
 
-The live application stores student, staff, administrator, case, and audit records in one SQLite database. Role separation is enforced by application authorization, not by separate role-specific database files. Automated tests use an in-memory database, and synthetic workflow evidence uses a separate database so neither changes live records.
+The live application stores accounts, cases, messages, notes, case history, and assignments in an operational SQLite database. Audit events are stored in a separate SQLite database configured with `AUDIT_DATABASE_URL`. A startup migration backs up an existing operational database, copies and verifies legacy audit rows, then removes the legacy audit table. Test databases are in-memory; synthetic workflow evidence uses a separate database.
+
+The audit store keeps actor IDs without a cross-database foreign key; the administrator view resolves those IDs against the operational account store. SQLite cannot make writes across two database files atomic, and both files remain accessible to the application process. Audit rows are SHA-256 hash-chained and SQLite triggers reject updates and deletes. This detects many changes but is not tamper-proof against a privileged host operator or compromised application process.
 
 ## Core entities
 
 - User: credentials, role, first name, surname, optional phone number, course, study level and active status
-- SupportCase: student, category, encrypted description, status and current assignee
+- SupportCase: student, category, encrypted description, status, priority, sharing consent and current assignee
+- CaseMessage: encrypted student/staff communications on authorized open cases
 - CaseNote: individually encrypted, append-only internal staff notes
 - CaseHistory: status changes and non-sensitive case activity summaries
 - CaseAssignment: assignment and unassignment history, separate from the current assignee
@@ -33,6 +36,10 @@ The live application stores student, staff, administrator, case, and audit recor
 - Public navigation: role-specific sign-in portals improve clarity, while the submitted portal selection is checked against the stored account role and does not grant privileges
 
 Staff-only notes are hidden from students by route and template logic. Each note is retained as a separate encrypted record instead of replacing prior notes. Case history presents only a restricted, non-sensitive summary to students. Assignment history records both assigning and unassigning actions while `SupportCase.assigned_to_id` remains the current assignment. Withdrawals preserve the case and audit record rather than deleting data. Server-side role checks remain the primary control.
+
+Students can change an optional consent preference for sharing relevant case details with other university support services. The assigned support team can still manage a request when consent is not given. Staff and administrators set case priority; students cannot change it. Students can message on their own open cases, assigned staff on their cases, and administrators on active cases. Messages use the same field encryption as descriptions and staff notes.
+
+Administrators return active cases to the unassigned queue when assigned staff are deactivated or lose the staff role; closed cases retain their assignment history. Users can change passwords after verifying the current password. Their account export includes their profile and, for students, their own case details, messages and student-visible history; internal notes and other users' records are excluded.
 
 ## Data-flow diagram and trust boundaries
 
@@ -52,11 +59,15 @@ flowchart LR
         audit["Audit and case-history recording"]
     end
 
-    subgraph TB3["TB-3: Persistent data"]
-        sqlite[("SQLite application database<br/>profiles, password hashes, workflow data,<br/>encrypted case descriptions and staff notes")]
+    subgraph TB3["TB-3: Operational data store"]
+        operational[("Operational SQLite database<br/>profiles, password hashes, workflow data,<br/>encrypted case descriptions and staff notes")]
     end
 
-    subgraph TB4["TB-4: Protected server configuration"]
+    subgraph TB4["TB-4: Audit data store"]
+        auditdb[("Separate SQLite audit database<br/>actor IDs, actions, targets and timestamps")]
+    end
+
+    subgraph TB5["TB-5: Protected server configuration"]
         keys["SECRET_KEY and ENCRYPTION_KEY<br/>provided through environment configuration"]
     end
 
@@ -64,16 +75,16 @@ flowchart LR
     routes --> checks
     checks --> workflow
     workflow --> protectedFields
-    protectedFields -->|"Authorized reads and writes"| sqlite
+    protectedFields -->|"Authorized reads and writes"| operational
     workflow --> audit
-    audit --> sqlite
+    audit --> auditdb
     keys -.->|"Session signing and field encryption"| checks
     keys -.->|"Field encryption and decryption"| protectedFields
 ```
 
 ## UML class diagram
 
-The diagram shows the persistent entities and their principal relationships. Optional user relationships represent records that can have no author or actor, such as a system-generated audit entry or an unassignment event.
+The diagram shows the persistent entities and their principal relationships. Optional user relationships represent records that can have no author, such as a system-generated case note or an unassignment event. The audit actor relationship is resolved by ID in application code because the audit store has no cross-database foreign key.
 
 ```mermaid
 classDiagram
@@ -102,6 +113,14 @@ classDiagram
         int case_id
         int author_id
         EncryptedText note
+        datetime created_at
+    }
+
+    class CaseMessage {
+        int id
+        int case_id
+        int author_id
+        EncryptedText message
         datetime created_at
     }
 
@@ -136,7 +155,9 @@ classDiagram
     User "1" --> "0..*" SupportCase : submits
     User "0..1" --> "0..*" SupportCase : assigned staff
     SupportCase "1" --> "0..*" CaseNote : has
+    SupportCase "1" --> "0..*" CaseMessage : has
     User "0..1" --> "0..*" CaseNote : authors
+    User "0..1" --> "0..*" CaseMessage : authors
     SupportCase "1" --> "0..*" CaseHistory : has
     User "0..1" --> "0..*" CaseHistory : updates
     SupportCase "1" --> "0..*" CaseAssignment : records
@@ -151,16 +172,19 @@ classDiagram
 - CSRF tokens protect POST actions.
 - Case text and staff notes use encrypted SQLAlchemy fields.
 - Searches intentionally exclude encrypted request descriptions and internal notes; they use case IDs, categories, student profile fields, statuses and dates instead.
-- The session lifetime is 30 minutes.
+- Authenticated sessions use a 15-minute inactivity lifetime and are revoked after role, account-status or password changes. Five failed sign-ins lock an account for 15 minutes; per-IP rate limits apply separately.
 - SQLite foreign keys and unique constraints protect core data relationships.
 - SQLite foreign-key enforcement is enabled for every application connection. A versioned startup migration upgrades existing SQLite files and creates a timestamped backup before changing a legacy schema.
 - User names are stored as first name and surname; a compatibility `full_name` property preserves existing display, search and account-seeding call sites.
-- Audit entries support accountability but do not store passwords or free-text secrets.
+- Audit entries support accountability in a separate database and do not store passwords or free-text secrets. Actor IDs are resolved in the operational database at display time.
+- Case views are audited. Audit entries form a SHA-256 hash chain, and SQLite triggers reject updates and deletes.
+- Login and registration requests are rate limited by client IP, and request bodies are capped at 1 MiB. The default in-memory limit store is suitable for local development only.
 - Errors use generic authentication responses to avoid account enumeration.
 
 ## Limitations
 
 - No production identity provider or MFA
-- No in-app rate limiting
+- In-memory rate-limit state is per process and resets on restart; production multi-worker deployments need shared storage or equivalent reverse-proxy controls.
+- Audit writes and operational-data writes span two SQLite files and are not atomic; a production system requiring transactional audit guarantees should use a shared database transaction or an outbox design.
 - No database backup automation
 - No encrypted transport locally unless HTTPS is placed in front of the process

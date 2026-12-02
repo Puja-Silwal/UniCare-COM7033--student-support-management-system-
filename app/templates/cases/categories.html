@@ -26,8 +26,19 @@
       <svg viewBox="0 0 48 48"><path d="M8 11h32v23H24l-10 7v-7H8z"/><path d="M16 20h16M16 26h11"/></svg>
       {% endif %}
     </span>
-    <h2>{{ category }}</h2>
-    <span class="category-continue">Explore support <span aria-hidden="true">→</span></span>
+    <span class="category-card-copy">
+      <h2>{{ category }}</h2>
+      <p>
+        {% if category == 'Academic' %}Courses, assignments, progression and academic guidance.
+        {% elif category == 'Financial' %}Funding, tuition, bursaries and money-related support.
+        {% elif category == 'Wellbeing' %}Mental health, personal concerns and wellbeing guidance.
+        {% elif category == 'Disability' %}Reasonable adjustments and accessibility support.
+        {% elif category == 'Accommodation' %}University housing and accommodation concerns.
+        {% else %}Something else that does not fit another support area.
+        {% endif %}
+      </p>
+      <span class="category-continue">Explore support <span aria-hidden="true">→</span></span>
+    </span>
   </a>
   {% endfor %}
 </section>

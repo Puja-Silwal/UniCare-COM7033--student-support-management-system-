@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}UniCare{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script defer src="{{ url_for('static', filename='js/site.js') }}"></script>
 </head>
 <body{% if request.endpoint == 'main.index' %} class="landing-page"{% endif %}>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <a class="brand" href="{{ url_for('cases.dashboard') if current_user.is_authenticated else url_for('main.index') }}">
       <img class="brand-logo" src="{{ url_for('static', filename='images/LLU-logo.jpeg') }}" alt="Leeds Trinity University">
@@ -15,6 +17,7 @@
     {% if current_user.is_authenticated %}
     <nav aria-label="Main navigation">
       <a href="{{ url_for('cases.dashboard') }}">Dashboard</a>
+      <a href="{{ url_for('auth.account') }}">Account</a>
       {% if current_user.role == 'student' %}
       <a href="{{ url_for('cases.new_case') }}">New request</a>
       {% endif %}
@@ -29,7 +32,7 @@
     </nav>
     {% endif %}
   </header>
-  <main class="container">
+  <main id="main-content" class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         {% for category, message in messages %}
