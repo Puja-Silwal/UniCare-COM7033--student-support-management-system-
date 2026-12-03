@@ -149,6 +149,7 @@ Use `main` as the release-ready branch and short-lived `feature/<topic>` branche
 - [Threat model and trust boundaries](docs/threat-model.md)
 - [Design and architecture](docs/design.md)
 - [Test plan and report](docs/testing.md)
+- [Evidence and appendices index](docs/evidence/README.md)
 - [Project plan and risk register](docs/project-plan.md)
 - [Deployment guide](docs/deployment.md)
 - [Evaluation and residual risks](docs/evaluation.md)

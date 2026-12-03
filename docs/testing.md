@@ -95,29 +95,20 @@ pytest -q
 
 This is a small local availability smoke test, not a network-flood, write-contention, multi-worker, or production-capacity test. It does not establish a production concurrency limit. SQLite remains appropriate only for the limited assessment workload; higher-concurrency deployment needs a managed server database, shared rate-limit storage, and production-like load testing.
 
-## Screenshot evidence
+## Screenshots and appendices
 
-Captured from the running local application on 27 November 2026:
+The evidence has been organized by user journey and assessment appendix in
+the [Evidence and Appendices Index](./evidence/README.md). It inventories the
+17 screenshots currently present, links the requirements, design, risk,
+testing, evaluation, deployment and AI-use documents, and identifies visual
+evidence gaps separately from verified application functionality.
 
-| Screen | Evidence |
-|---|---|
-| Student, Staff and Admin entry page | [01-role-portals.png](./evidence/01-role-portals.png) |
-| Student sign-in | [02-student-login.png](./evidence/02-student-login.png) |
-| Staff sign-in | [03-staff-login.png](./evidence/03-staff-login.png) |
-| Admin sign-in | [04-admin-login.png](./evidence/04-admin-login.png) |
-| Student registration | [05-student-registration.png](./evidence/05-student-registration.png) |
-| Student support-area choices | [06-category-selection.png](./evidence/06-category-selection.png) |
-| Complaint details form | [07-category-complaint-form.png](./evidence/07-category-complaint-form.png) |
-| Responsive portal overview | [08-role-portals-final.png](./evidence/08-role-portals-final.png) |
-| Student dashboard with a submitted test case | [09-student-dashboard.png](./evidence/09-student-dashboard.png) |
-| Student case submission and history | [10-student-case-submitted.png](./evidence/10-student-case-submitted.png) |
-| Staff case queue | [11-staff-dashboard.png](./evidence/11-staff-dashboard.png) |
-| Staff case view and management controls | [12-staff-case-view.png](./evidence/12-staff-case-view.png) |
-| Administrator case dashboard | [13-admin-dashboard.png](./evidence/13-admin-dashboard.png) |
-| Administrator user management | [14-admin-user-management.png](./evidence/14-admin-user-management.png) |
-| Administrator audit log | [15-admin-audit-log.png](./evidence/15-admin-audit-log.png) |
-
-Screenshots 09–15 use demo accounts and one clearly labelled synthetic case in a separate evidence database; they do not contain real case information and did not modify the live database.
+The current set includes the original workflow captures from 27 November 2026
+and updated homepage/student-login captures from 2 December 2026. The test
+report records the latest 70-test run on 3 December 2026. If the module brief
+requires raw command output or screenshots of every admin workflow, capture
+those from the final application with synthetic data; do not treat an
+automated test as a screenshot or vice versa.
 
 ## Security test targets
 
