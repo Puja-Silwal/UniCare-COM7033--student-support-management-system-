@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -111,8 +112,11 @@ def test_role_portal_selection_and_role_matched_login(client):
     assert b"Admin" in response.data
     assert b"Apply for staff access" in response.data
     logo_response = client.get("/static/images/bigipu-logo.jpg")
-    assert logo_response.status_code == 200
-    assert logo_response.mimetype == "image/jpeg"
+    try:
+        assert logo_response.status_code == 200
+        assert logo_response.mimetype == "image/jpeg"
+    finally:
+        logo_response.close()
 
     response = client.get("/login?role=staff")
     assert b"Staff sign in" in response.data
@@ -947,7 +951,7 @@ def test_versioned_migration_preserves_legacy_records(app, tmp_path):
             "Legacy internal note retained after migration.", None
         )
 
-    with sqlite3.connect(legacy_path) as connection:
+    with closing(sqlite3.connect(legacy_path)) as connection:
         connection.executescript("""
             CREATE TABLE "user" (
                 id INTEGER PRIMARY KEY,
@@ -1044,6 +1048,7 @@ def test_versioned_migration_preserves_legacy_records(app, tmp_path):
                 ),
             ],
         )
+        connection.commit()
 
     database_uri = "sqlite:///" + str(legacy_path).replace("\\", "\\\\")
     audit_uri = "sqlite:///" + (tmp_path / "audit.db").as_posix()

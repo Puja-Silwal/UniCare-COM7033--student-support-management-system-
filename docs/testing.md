@@ -70,7 +70,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 ## Latest run
 
-After adding the mobile admin-overview browser regression test, `python -m pytest -q` completed with **70 passed in 98.68 seconds** on 3 December 2026, including unit/integration, browser end-to-end and bounded availability checks. `python -m compileall -q app tests`, `git diff --check`, and `python -m pip_audit --strict` also completed successfully. The dependency audit found no known vulnerabilities.
+After the mobile admin-overview browser regression test and test-resource cleanup, `python -m pytest -q --cov=app --cov-report=term` completed with **70 passed in 106.73 seconds** on 3 December 2026. Application line coverage was **85%**. The suite includes unit/integration, browser end-to-end and bounded availability checks. `python -m compileall -q app tests`, `git diff --check`, and `python -m pip_audit --strict` also completed successfully; the dependency audit found no known vulnerabilities.
 
 ## Browser end-to-end tests
 
@@ -88,6 +88,21 @@ Run the complete suite, including browser tests, with:
 ```powershell
 pytest -q
 ```
+
+## Additional live-browser smoke checks
+
+On 3 December 2026, an isolated local instance with a temporary SQLite
+database was used to smoke-test the public landing page, all three role-specific
+sign-in pages, all three registration pages, password recovery, and the
+authenticated administrator overview, users, pending applications, user
+creation/profile, reports, departments, system status, audit log, case
+dashboard and account settings. All requested pages returned HTTP 200 after
+the expected authentication step. No page-level JavaScript errors, failed
+requests, missing image alt text or horizontal overflow were observed at
+desktop width or a 390 px mobile viewport. This was a route/rendering smoke
+check, not a substitute for workflow assertions; the automated journeys above
+provide those. SMTP delivery was not exercised against a real mail server
+because this verification environment has no configured mail credentials.
 
 ## Bounded local availability check
 
