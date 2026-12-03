@@ -70,7 +70,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 ## Latest run
 
-After adding case notifications and the administrator system-status page, `python -m pytest -q` completed with **69 passed in 113.19 seconds** on 3 December 2026, including unit/integration, browser end-to-end and bounded availability checks. `python -m compileall -q app tests`, `git diff --check`, and `python -m pip_audit --strict` also completed successfully. The dependency audit found no known vulnerabilities.
+After adding the mobile admin-overview browser regression test, `python -m pytest -q` completed with **70 passed in 98.68 seconds** on 3 December 2026, including unit/integration, browser end-to-end and bounded availability checks. `python -m compileall -q app tests`, `git diff --check`, and `python -m pip_audit --strict` also completed successfully. The dependency audit found no known vulnerabilities.
 
 ## Browser end-to-end tests
 
