@@ -6,7 +6,7 @@ Password hashing protects stored credentials against plaintext database disclosu
 
 ## Trade-offs
 
-SQLite is easy to deploy and sufficient for an assessment prototype, but is less suitable than a managed server database for high concurrency and sophisticated replication. Encryption adds key-management complexity and can prevent recovery if the key is lost. A 15-minute inactivity session lifetime and a 15-minute lockout after five failed sign-ins improve security but may interrupt case work or be abused to deny access. The prototype avoids MFA because it has no external identity platform, but MFA would materially improve authentication.
+SQLite is easy to deploy and sufficient for an assessment prototype, but is less suitable than a managed server database for high concurrency and sophisticated replication. Encryption adds key-management complexity and can prevent recovery if the key is lost. A 15-minute inactivity session lifetime and a 15-minute lockout after five failed sign-ins improve security but may interrupt case work or be abused to deny access. Authenticator-app MFA with single-use recovery codes is implemented, but it is not a substitute for university SSO or centrally managed identity.
 
 The per-IP login and registration limits reduce repeated attempts but can also throttle legitimate users sharing a campus or household network. The selected thresholds are suitable only for this prototype and should be reviewed against real usage.
 
@@ -14,7 +14,7 @@ The bounded local dashboard check returned HTTP 200 for 25 requests at five conc
 
 ## Residual risks
 
-- No MFA or production identity provider
+- Application-level TOTP MFA is available and can be required by policy; no production identity provider or university SSO is integrated
 - Rate limits use in-memory storage by default; counters are per process and reset on restart
 - Production-scale concurrency and SQLite write contention have not been tested
 - Operational and audit database writes are not atomic across the two SQLite files

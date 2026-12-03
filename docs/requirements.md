@@ -14,13 +14,13 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 
 | ID | Requirement | Stakeholder | Business need |
 |---|---|---|---|
-| FR-1 | Students can register an account; public registration always creates a student role. | Student | Self-service access without public privilege assignment |
+| FR-1 | Students can self-register. Staff and administrator applicants can submit public applications that remain inactive until an existing administrator approves them. Public registration never grants staff or administrator privileges directly. | Student, Staff, Administrator | Accessible account requests without public privilege assignment |
 | FR-2 | Authenticated users can sign in and out. | All | Accountability |
 | FR-3 | Students can create support requests with category and description. | Student | Case submission |
 | FR-4 | Students can view only their own cases and edit or withdraw requests only while new and unassigned. | Student | Confidentiality and correction |
-| FR-5 | Staff can view assigned or unassigned active cases and search/filter their authorised queue. | Staff | Triage |
-| FR-6 | Staff can claim an unassigned case and update cases assigned to them. | Staff | Controlled case ownership |
-| FR-7 | Administrators can search/filter all cases, assign cases, manage users and archive cases. | Administrator | Oversight |
+| FR-5 | Staff can view cases assigned to them and unassigned active cases in their department's supported categories, and search/filter their authorised queue. Staff without a department retain access to the general unassigned queue. | Staff | Triage |
+| FR-6 | Staff can claim an unassigned case, update cases assigned to them, return cases to the team queue and request administrator review for escalations. | Staff | Controlled case ownership and escalation |
+| FR-7 | Administrators can search/filter all cases, assign cases, manage users, review escalations and archive cases. | Administrator | Oversight |
 | FR-8 | Administrators can enable or disable accounts; disabling a staff account returns its active cases to the queue and retains closed cases. | Administrator | Account control and continuity |
 | FR-9 | Administrators can change user roles, but cannot change their own role. | Administrator | Privilege governance |
 | FR-10 | Security and case actions are recorded in an audit log. | Administrator | Auditability |
@@ -33,6 +33,13 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | FR-17 | Students and their assigned staff can exchange messages on open cases; administrators can participate in active cases. Messages are separately stored and encrypted. | Student, Support staff, Administrator | Secure two-way case communication |
 | FR-18 | Staff and administrators can set case priority. Students can record, review and withdraw consent to share relevant case details with other university support services. | All | Triage and meaningful consent |
 | FR-19 | Users can change their password after verifying the current password and export their own profile and student-visible case data. | All | Account control and data access |
+| FR-20 | Administrators can approve or reject pending staff and administrator applications; applicants cannot sign in or access case data before approval. The first administrator is provisioned through a trusted setup process. | Administrator, Staff | Verified privileged access |
+| FR-21 | Staff escalation reasons are encrypted, visible only to staff/admin, and can be marked resolved by an administrator. | Staff, Administrator | Confidential escalation and accountable review |
+| FR-22 | Administrators can filter live case reports by category, status and submission date, review category/status trends and active staff workloads, and export case metadata without case narratives. | Administrator | Operational oversight with data minimisation |
+| FR-23 | Administrators can create and manage support departments, map existing case categories to departments, and assign active, approved staff to one department. Assigned staff can claim unassigned cases only in that department's categories; already assigned cases remain visible to their assignee. | Administrator, Staff | Clear service ownership and least-privilege case access |
+| FR-24 | Administrators can update user profile details and request a single-use, time-limited password-reset link by email without viewing or setting the user's password directly. | Administrator, User | Account support without exposing credentials |
+| FR-25 | Email notifications are sent for new cases, assignments, status changes, case messages and administrator-review requests/resolutions to the affected student, staff member or administrator. Notification emails contain a case link and identifier but no case narrative, message or escalation reason. | Student, Staff, Administrator | Timely case coordination without disclosing sensitive content |
+| FR-26 | Administrators can view read-only service and security status checks for database connectivity, audit integrity, email readiness, encryption-key presence, MFA policy and secure session-cookie configuration. Secret values are never displayed; key presence does not claim compatibility with existing ciphertext. | Administrator | Operational awareness without exposing secrets |
 
 ## Security and ethical requirements
 
@@ -40,7 +47,7 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 |---|---|---|---|
 | SR-1 | Passwords are never stored in plaintext and must meet policy. | Credential theft | Password unit test |
 | SR-2 | CSRF protection is used for state-changing requests. | Cross-site request forgery | Flask-WTF configuration |
-| SR-3 | Server-side role checks restrict every protected operation. | Elevation of privilege | 403 integration tests |
+| SR-3 | Server-side role checks restrict every protected operation; public registration cannot grant active staff or administrator privileges. | Elevation of privilege | 403 and pending-approval integration tests |
 | SR-4 | Students cannot read or modify another student's case. | Information disclosure | Authorisation test |
 | SR-5 | Sensitive case text is encrypted in SQLite. | Database information disclosure | Encryption implementation review |
 | SR-6 | Authenticated sessions expire after 15 minutes of inactivity, use secure cookie options, and are revoked when the account role/status or password changes. | Session hijacking and stale privileges | Configuration, login-session and revocation tests |
@@ -54,17 +61,21 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | SR-14 | An account is locked for 15 minutes after five failed sign-in attempts; a successful sign-in clears the failure state. | Password guessing and credential stuffing | Account lockout and recovery test |
 | SR-15 | Case views are audited, and audit entries are append-only and SHA-256 hash-chained with integrity verification. | Repudiation and audit tampering | Case-view audit, hash verification and database-trigger tests |
 | SR-16 | Password changes require the current password, preserve the password policy, and invalidate the current session. Personal-data exports exclude staff-only notes and other users' records. | Account takeover and unauthorized disclosure | Password-change and export authorization tests |
+| SR-17 | Pending staff and administrator applicants cannot sign in or access cases until an existing administrator approves them; public applications never grant active privileges. | Unauthorized case-data access | Approval and role-boundary tests |
+| SR-18 | Administrator-review reasons are encrypted at rest and hidden from students; only assigned staff can escalate a case and only administrators can resolve the review. | Information disclosure and unauthorized workflow changes | Escalation authorization, privacy and encryption tests |
+| SR-19 | Department-scoped staff cannot view or claim unassigned cases outside their configured categories; missing or inactive department relationships grant no unassigned-case access. | Unauthorized case access | Department queue and claim authorization tests |
+| SR-20 | Case notifications exclude descriptions, messages, escalation reasons and credentials. Notification delivery failures are logged and surfaced without rolling back a saved case update. | Sensitive-data disclosure and false workflow failure | Notification content, recipient and SMTP-failure tests |
 
 ## Stakeholder needs
 
 - **Students:** straightforward access, own-case confidentiality, status visibility and clear category selection.
-- **Staff:** queue visibility, assignment control, safe updates and protected internal notes.
-- **Administrators:** user lifecycle control, record oversight, audit review and case closure.
+- **Staff:** queue visibility, assignment control, safe updates, protected internal notes and a controlled route to escalate cases.
+- **Administrators:** user lifecycle and staff/administrator-application control, system-wide case oversight, escalation review and audit review.
 - **University:** data protection, accountability, availability and operational continuity.
 
 ## Data classification
 
-- Restricted: descriptions, internal staff notes, student names, student IDs and phone numbers.
+- Restricted: descriptions, internal staff notes and escalation reasons, student names, student IDs and phone numbers.
 - Confidential: email addresses, course data and account roles.
 - Internal: case status, category and timestamps.
 - Audit: access and change events. Audit details must not include passwords or secrets.

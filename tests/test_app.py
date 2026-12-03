@@ -1,7 +1,10 @@
+import hashlib
 import json
 import re
 import sqlite3
-from datetime import datetime, timezone
+from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 import pytest
 import pyotp
@@ -16,6 +19,8 @@ from app.models import (
     CaseHistory,
     CaseNote,
     MFARecoveryCode,
+    PasswordResetToken,
+    SupportDepartment,
     SupportCase,
     User,
 )
@@ -99,13 +104,29 @@ def test_login_and_password_hash(app):
 def test_role_portal_selection_and_role_matched_login(client):
     response = client.get("/")
     assert response.status_code == 200
+    assert b"BIGIPU University" in response.data
+    assert b"bigipu-logo.jpg" in response.data
     assert b"Student" in response.data
     assert b"Staff" in response.data
     assert b"Admin" in response.data
+    assert b"Apply for staff access" in response.data
+    logo_response = client.get("/static/images/bigipu-logo.jpg")
+    assert logo_response.status_code == 200
+    assert logo_response.mimetype == "image/jpeg"
 
     response = client.get("/login?role=staff")
     assert b"Staff sign in" in response.data
     assert b"Create an account" not in response.data
+    assert b"Apply for a staff account" in response.data
+    assert b"reviewed before access" in response.data
+    assert b"Forgot your password?" in response.data
+
+    response = client.get("/login?role=administrator")
+    assert b"System-wide oversight and access control" in response.data
+    assert b"Approve staff and administrator applications" in response.data
+    assert b"Applying does not grant access" in response.data
+    assert b"Apply for an administrator account" in response.data
+    assert b"Test Student" not in response.data
 
     response = client.post(
         "/login",
@@ -472,6 +493,8 @@ def test_student_can_register_and_sign_in(client, app):
         assert user.study_level == "Undergraduate"
         assert user.check_password("NewStudentPass123!")
         assert user.password_hash != "NewStudentPass123!"
+        assert user.is_active
+        assert user.is_approved
 
     response = client.post(
         "/login",
@@ -481,6 +504,69 @@ def test_student_can_register_and_sign_in(client, app):
         },
     )
     assert response.status_code == 302
+
+
+def test_staff_registration_waits_for_admin_approval_before_login(client, app):
+    response = client.post(
+        "/register",
+        data={
+            "role": "staff",
+            "first_name": "New",
+            "surname": "Supporter",
+            "email": "new.staff@example.com",
+            "username": "new.staff",
+            "password": "NewStaffPass123!",
+        },
+    )
+    assert response.status_code == 302
+    assert response.location.endswith("/login?role=staff")
+
+    with app.app_context():
+        applicant = User.query.filter_by(username="new.staff").one()
+        applicant_id = applicant.id
+        assert applicant.role == "staff"
+        assert not applicant.is_active
+        assert not applicant.is_approved
+        assert applicant.student_id is None
+
+    response = client.post(
+        "/login",
+        data={
+            "role": "staff",
+            "username": "new.staff",
+            "password": "NewStaffPass123!",
+        },
+    )
+    assert response.status_code == 200
+    assert b"Your account is awaiting administrator approval." in response.data
+
+    login(client, "admin")
+    response = client.post(
+        f"/admin/users/{applicant_id}/toggle",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"approved and activated" in response.data
+    with app.app_context():
+        applicant = db.session.get(User, applicant_id)
+        assert applicant.is_active
+        assert applicant.is_approved
+        assert AuditLog.query.filter_by(
+            action="STAFF_ACCOUNT_APPROVED",
+            target_id=applicant_id,
+        ).count() == 1
+
+    client.post("/logout")
+    response = client.post(
+        "/login",
+        data={
+            "role": "staff",
+            "username": "new.staff",
+            "password": "NewStaffPass123!",
+        },
+    )
+    assert response.status_code == 302
+    assert client.get("/dashboard").status_code == 200
 
 
 def test_student_password_change_and_private_data_export(client, app):
@@ -581,6 +667,101 @@ def test_student_password_change_and_private_data_export(client, app):
         ).count() == 1
 
 
+def test_password_reset_request_is_generic_and_emails_single_use_link(
+    client, app, monkeypatch
+):
+    sent_emails = []
+    monkeypatch.setattr(
+        "app.auth._send_password_reset_email",
+        lambda recipient, reset_url: sent_emails.append((recipient, reset_url)),
+    )
+    app.config["PASSWORD_RESET_BASE_URL"] = "http://localhost:5000"
+
+    response = client.post(
+        "/forgot-password",
+        data={"email": "STUDENT@example.com"},
+        follow_redirects=True,
+    )
+    generic_message = (
+        b"If an active account uses that email address and email delivery is configured, a reset link "
+        b"will arrive shortly."
+    )
+    assert generic_message in response.data
+    assert len(sent_emails) == 1
+    assert sent_emails[0][0] == "student@example.com"
+    token = urlparse(sent_emails[0][1]).path.rsplit("/", 1)[-1]
+    with app.app_context():
+        reset_token = PasswordResetToken.query.one()
+        assert reset_token.token_hash != token
+        assert reset_token.token_hash == hashlib.sha256(
+            token.encode("utf-8")
+        ).hexdigest()
+
+    response = client.post(
+        "/forgot-password",
+        data={"email": "not-registered@example.com"},
+        follow_redirects=True,
+    )
+    assert generic_message in response.data
+    assert len(sent_emails) == 1
+
+
+def test_password_reset_consumes_link_and_revokes_existing_sessions(
+    client, app, monkeypatch
+):
+    sent_emails = []
+    monkeypatch.setattr(
+        "app.auth._send_password_reset_email",
+        lambda recipient, reset_url: sent_emails.append(reset_url),
+    )
+    login(client, "student")
+    client.post("/forgot-password", data={"email": "student@example.com"})
+    token = urlparse(sent_emails[0]).path.rsplit("/", 1)[-1]
+    response = client.get(f"/reset-password/{token}")
+    assert response.status_code == 200
+    assert b"Reset your password" in response.data
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+
+    response = client.post(
+        f"/reset-password/{token}",
+        data={
+            "password": "ReplacementPass123!",
+            "confirm_password": "ReplacementPass123!",
+        },
+    )
+    assert response.status_code == 302
+    assert response.location.endswith("/login")
+    assert client.get("/dashboard").status_code == 302
+    with app.app_context():
+        student = User.query.filter_by(username="student").one()
+        assert student.check_password("ReplacementPass123!")
+        assert not PasswordResetToken.query.filter_by(user_id=student.id).count()
+        assert AuditLog.query.filter_by(
+            action="PASSWORD_RESET",
+            actor_id=student.id,
+        ).count() == 1
+    assert client.get(f"/reset-password/{token}").status_code == 400
+
+
+def test_password_reset_rejects_expired_link(client, app):
+    token = "expired-reset-token"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with app.app_context():
+        student = User.query.filter_by(username="student").one()
+        db.session.add(
+            PasswordResetToken(
+                user_id=student.id,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                created_at=now - timedelta(minutes=31),
+                expires_at=now - timedelta(minutes=1),
+            )
+        )
+        db.session.commit()
+
+    assert client.get(f"/reset-password/{token}").status_code == 400
+
+
 def test_registration_rejects_invalid_input(client, app):
     response = client.post(
         "/register",
@@ -639,6 +820,112 @@ def test_student_can_create_case(client, app):
             SupportCase.query.one().description
             == "I need support with my upcoming assessment and study plan."
         )
+
+
+@pytest.mark.parametrize("decision", ("approve", "reject"))
+def test_admin_registration_waits_for_existing_admin_decision(
+    client, app, decision
+):
+    username = f"admin.applicant.{decision}"
+    email = f"{username}@example.com"
+    password = "AdminApplicantPass123!"
+    response = client.post(
+        "/register",
+        data={
+            "role": "administrator",
+            "first_name": "New",
+            "surname": "Administrator",
+            "email": email,
+            "username": username,
+            "password": password,
+        },
+    )
+    assert response.status_code == 302
+    assert response.location.endswith("/login?role=administrator")
+
+    with app.app_context():
+        applicant = User.query.filter_by(username=username).one()
+        applicant_id = applicant.id
+        assert applicant.role == "administrator"
+        assert not applicant.is_active
+        assert not applicant.is_approved
+        assert applicant.student_id is None
+
+    response = client.post(
+        "/login",
+        data={
+            "role": "administrator",
+            "username": username,
+            "password": "WrongApplicantPass123!",
+        },
+    )
+    assert response.status_code == 200
+    assert b"Invalid username, password or account type." in response.data
+    assert b"awaiting administrator approval" not in response.data
+
+    response = client.post(
+        "/login",
+        data={
+            "role": "administrator",
+            "username": username,
+            "password": password,
+        },
+    )
+    assert response.status_code == 200
+    assert b"Your account is awaiting administrator approval." in response.data
+    assert client.get("/admin/").status_code == 401
+
+    with app.app_context():
+        applicant = User.query.filter_by(username=username).one()
+        assert applicant.failed_login_attempts == 0
+
+    login(client, "admin")
+    response = client.get("/admin/")
+    assert b"<strong>1</strong><span>Admin pending</span>" in response.data
+    response = client.get("/admin/users?status=pending&role=administrator")
+    assert response.status_code == 200
+    assert username.encode() in response.data
+    assert b"Administrator applicant" in response.data
+    assert b"Approve administrator" in response.data
+
+    if decision == "approve":
+        response = client.post(
+            f"/admin/users/{applicant_id}/toggle",
+            follow_redirects=True,
+        )
+        assert b"Administrator application approved and activated." in response.data
+        with app.app_context():
+            applicant = db.session.get(User, applicant_id)
+            assert applicant.is_active
+            assert applicant.is_approved
+            assert AuditLog.query.filter_by(
+                action="ADMIN_APPLICATION_APPROVED",
+                target_id=applicant_id,
+            ).count() == 1
+
+        client.post("/logout")
+        response = client.post(
+            "/login",
+            data={
+                "role": "administrator",
+                "username": username,
+                "password": password,
+            },
+        )
+        assert response.status_code == 302
+        assert response.location.endswith("/admin/")
+    else:
+        response = client.post(
+            f"/admin/users/{applicant_id}/reject",
+            follow_redirects=True,
+        )
+        assert b"Administrator application rejected and removed." in response.data
+        with app.app_context():
+            assert db.session.get(User, applicant_id) is None
+            assert AuditLog.query.filter_by(
+                action="ADMIN_APPLICATION_REJECTED",
+                target_id=applicant_id,
+            ).count() == 1
 
 
 def test_sqlite_foreign_keys_reject_orphan_case_notes(app):
@@ -774,7 +1061,10 @@ def test_versioned_migration_preserves_legacy_records(app, tmp_path):
     try:
         with migrated_app.app_context():
             student = User.query.filter_by(username="legacy.student").one()
+            staff = User.query.filter_by(username="legacy.staff").one()
             case = SupportCase.query.one()
+            assert student.is_approved
+            assert staff.is_approved
             assert (student.first_name, student.surname) == ("Asha", "Student")
             assert student.full_name == "Asha Student"
             assert (
@@ -819,8 +1109,14 @@ def test_versioned_migration_preserves_legacy_records(app, tmp_path):
                 "mfa_secret",
                 "mfa_enabled",
                 "mfa_last_counter",
+                "is_approved",
+                "department_id",
             } <= columns
             assert "internal_notes" not in case_columns
+            assert {
+                "admin_review_requested",
+                "admin_review_reason",
+            } <= case_columns
 
             from app.migrations import upgrade_schema
 
@@ -828,7 +1124,7 @@ def test_versioned_migration_preserves_legacy_records(app, tmp_path):
             assert CaseHistory.query.count() == 3
             assert CaseNote.query.count() == 1
 
-        assert list(tmp_path.glob("legacy.before-schema-v3.*.db"))
+        assert list(tmp_path.glob("legacy.before-schema-v5.*.db"))
         assert list(tmp_path.glob("legacy.before-audit-separation.*.db"))
         assert list(tmp_path.glob("audit.before-audit-hash-chain.*.db"))
     finally:
@@ -836,6 +1132,74 @@ def test_versioned_migration_preserves_legacy_records(app, tmp_path):
             db.session.remove()
             for engine in db.engines.values():
                 engine.dispose()
+
+
+def test_admin_can_create_department_and_scope_staff_case_queue(client, app):
+    with app.app_context():
+        student = User.query.filter_by(username="student").one()
+        staff = User.query.filter_by(username="staff").one()
+        cases = [
+            SupportCase(
+                student_id=student.id,
+                category=category,
+                description=f"A test request for {category.lower()} support.",
+            )
+            for category in ("Academic", "Wellbeing")
+        ]
+        db.session.add_all(cases)
+        db.session.commit()
+        academic_case_id, wellbeing_case_id = [case.id for case in cases]
+        staff_id = staff.id
+
+    login(client, "admin")
+    response = client.post(
+        "/admin/departments",
+        data={"name": "Wellbeing Support", "description": "Wellbeing requests"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    with app.app_context():
+        department = SupportDepartment.query.filter_by(
+            name="Wellbeing Support"
+        ).one()
+        department_id = department.id
+
+    response = client.post(
+        f"/admin/departments/{department_id}",
+        data={
+            "name": "Wellbeing Support",
+            "description": "Wellbeing requests",
+            "is_active": "yes",
+            "categories": ["Wellbeing"],
+            "staff_ids": [str(staff_id)],
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    with app.app_context():
+        staff = db.session.get(User, staff_id)
+        assert staff.department_id == department_id
+        assert [item.category for item in staff.department.categories] == [
+            "Wellbeing"
+        ]
+
+    staff_client = app.test_client()
+    login(staff_client, "staff")
+    response = staff_client.get("/dashboard")
+    assert response.status_code == 200
+    assert f'href="/cases/{wellbeing_case_id}"'.encode() in response.data
+    assert f'href="/cases/{academic_case_id}"'.encode() not in response.data
+    assert staff_client.get(f"/cases/{academic_case_id}").status_code == 403
+    assert staff_client.post(f"/cases/{academic_case_id}/claim").status_code == 403
+    assert staff_client.get(f"/cases/{wellbeing_case_id}").status_code == 200
+    assert staff_client.post(f"/cases/{wellbeing_case_id}/claim").status_code == 302
+
+
+def test_missing_staff_department_relation_grants_no_unassigned_categories():
+    from app.cases import _staff_department_categories
+
+    user = SimpleNamespace(department_id=999, department=None)
+    assert _staff_department_categories(user) == set()
 
 
 def test_case_dashboard_search_and_date_filters(client):
@@ -885,6 +1249,283 @@ def test_staff_can_search_authorised_cases(client):
     assert response.status_code == 200
     assert b"#1" in response.data
     assert b"Test Student" in response.data
+
+
+def test_admin_overview_shows_live_metrics_and_recent_cases(client, app):
+    with app.app_context():
+        student = User.query.filter_by(username="student").one()
+        db.session.add(
+            SupportCase(
+                student_id=student.id,
+                category="Academic",
+                description="I need advice about my upcoming assessment.",
+                status="New",
+            )
+        )
+        db.session.commit()
+
+    response = login(client, "admin")
+    assert response.status_code == 302
+    assert response.location.endswith("/admin/")
+
+    response = client.get("/admin/")
+
+    assert response.status_code == 200
+    assert b"Admin overview" in response.data
+    assert re.search(
+        rb'<span class="summary-label">Total cases</span>\s*<strong>1</strong>',
+        response.data,
+    )
+    assert re.search(
+        rb'<span class="summary-label">New requests</span>\s*<strong>1</strong>',
+        response.data,
+    )
+    assert b"Recently updated cases" in response.data
+    assert b"Test Student" in response.data
+    assert b"Audit log" in response.data
+    assert b"Administrator workflow" in response.data
+    assert b"Direct case handling" in response.data
+    assert b"Approve staff and administrator access" in response.data
+    assert b"Resolve staff escalations" in response.data
+    assert b"Protect accountability" in response.data
+    assert b'href="/admin/users?status=pending"' in response.data
+
+    client.post("/logout")
+    login(client, "student")
+    assert client.get("/admin/").status_code == 403
+
+
+def test_admin_system_status_is_read_only_and_hides_secrets(client, app):
+    app.config.update(
+        MAIL_SERVER="smtp.example.test",
+        MAIL_DEFAULT_SENDER="unicare@example.test",
+        MAIL_USERNAME="smtp-user",
+        MAIL_PASSWORD="smtp-test-password",
+    )
+    login(client, "admin")
+    response = client.get("/admin/system-status")
+    assert response.status_code == 200
+    assert b"System and security status" in response.data
+    assert b"Operational database" in response.data
+    assert b"Audit-chain integrity" in response.data
+    assert b"Email delivery" in response.data
+    assert b"Configured" in response.data
+    assert b"Encryption key" in response.data
+    assert b"test-secret" not in response.data
+    assert b"test-encryption-key" not in response.data
+    assert b"smtp.example.test" not in response.data
+    assert b"smtp-user" not in response.data
+    assert b"smtp-test-password" not in response.data
+
+    client.post("/logout")
+    login(client, "staff")
+    assert client.get("/admin/system-status").status_code == 403
+
+
+def test_shared_mailer_uses_starttls_authentication_and_expected_message(
+    app, monkeypatch
+):
+    app.config.update(
+        MAIL_SERVER="smtp.example.test",
+        MAIL_PORT=587,
+        MAIL_DEFAULT_SENDER="unicare@example.test",
+        MAIL_USERNAME="smtp-user",
+        MAIL_PASSWORD="smtp-password",
+        MAIL_USE_TLS=True,
+    )
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, server, port, timeout):
+            assert (server, port, timeout) == ("smtp.example.test", 587, 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def starttls(self, context):
+            sent.append(("tls", context))
+
+        def login(self, username, password):
+            sent.append(("login", username, password))
+
+        def send_message(self, message):
+            sent.append(("message", message))
+
+    monkeypatch.setattr("app.mailer.smtplib.SMTP", FakeSMTP)
+    with app.app_context():
+        from app.mailer import send_email
+
+        send_email("student@example.test", "Test subject", "Test body")
+
+    assert sent[0][0] == "tls"
+    assert sent[1] == ("login", "smtp-user", "smtp-password")
+    message = sent[2][1]
+    assert message["To"] == "student@example.test"
+    assert message["Subject"] == "Test subject"
+    assert message.get_content().strip() == "Test body"
+
+
+def test_case_event_emails_go_only_to_relevant_users_without_case_text(
+    client, app, monkeypatch
+):
+    app.config.update(
+        MAIL_SERVER="smtp.example.test",
+        MAIL_DEFAULT_SENDER="unicare@example.test",
+        MAIL_USE_TLS=True,
+    )
+    deliveries = []
+    monkeypatch.setattr(
+        "app.notifications.send_email",
+        lambda recipient, subject, body: deliveries.append(
+            (recipient, subject, body)
+        ),
+    )
+
+    login(client, "student")
+    response = client.post(
+        "/cases/new",
+        data={
+            "category": "Academic",
+            "description": "Sensitive case details that must not appear in email.",
+        },
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        case_id = SupportCase.query.one().id
+    assert {item[0] for item in deliveries} == {
+        "student@example.com",
+        "admin@example.com",
+    }
+
+    staff_client = app.test_client()
+    login(staff_client, "staff")
+    staff_client.post(f"/cases/{case_id}/claim")
+    staff_client.post(
+        f"/cases/{case_id}/update",
+        data={"status": "In Progress", "priority": "Normal"},
+    )
+    client.post(
+        f"/cases/{case_id}/messages",
+        data={"message": "A private message body that must not be emailed."},
+    )
+    staff_client.post(
+        f"/cases/{case_id}/escalate",
+        data={"reason": "Private escalation details must remain confidential."},
+    )
+
+    admin_client = app.test_client()
+    login(admin_client, "admin")
+    admin_client.post(f"/cases/{case_id}/admin-review/resolve")
+
+    assert len(deliveries) == 8
+    assert {item[0] for item in deliveries[2:4]} == {
+        "student@example.com",
+        "staff@example.com",
+    }
+    assert deliveries[4][0] == "student@example.com"
+    assert deliveries[5][0] == "staff@example.com"
+    assert deliveries[6][0] == "admin@example.com"
+    assert deliveries[7][0] == "staff@example.com"
+    for _, subject, body in deliveries:
+        assert "Sensitive case details" not in subject + body
+        assert "private message body" not in subject + body
+        assert "Private escalation details" not in subject + body
+
+
+def test_case_is_saved_when_notification_delivery_fails_and_warning_is_shown(
+    client, app, monkeypatch
+):
+    app.config.update(
+        MAIL_SERVER="smtp.example.test",
+        MAIL_DEFAULT_SENDER="unicare@example.test",
+        MAIL_USE_TLS=True,
+    )
+
+    def fail_sending(*_args):
+        raise RuntimeError("SMTP delivery failed.")
+
+    monkeypatch.setattr("app.notifications.send_email", fail_sending)
+    login(client, "student")
+    response = client.post(
+        "/cases/new",
+        data={
+            "category": "Academic",
+            "description": "This request must persist despite notification failure.",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"notification emails could not be sent" in response.data
+    with app.app_context():
+        assert SupportCase.query.count() == 1
+
+
+def test_admin_reports_filter_live_cases_and_export_without_narratives(client, app):
+    with app.app_context():
+        student = User.query.filter_by(username="student").one()
+        staff = User.query.filter_by(username="staff").one()
+        staff.full_name = "=1+1"
+        resolved_case = SupportCase(
+            student_id=student.id,
+            category="Academic",
+            description="Private complaint narrative must not be exported.",
+            status="Closed",
+            submission_date=datetime(2025, 2, 1, 10),
+            last_updated=datetime(2025, 2, 2, 10),
+        )
+        active_case = SupportCase(
+            student_id=student.id,
+            category="Academic",
+            description="Another private complaint narrative.",
+            status="In Progress",
+            assigned_to_id=staff.id,
+            submission_date=datetime(2025, 2, 2, 10),
+        )
+        db.session.add_all([resolved_case, active_case])
+        db.session.flush()
+        db.session.add(
+            CaseHistory(
+                case_id=resolved_case.id,
+                updated_by_id=staff.id,
+                previous_status="In Progress",
+                new_status="Closed",
+                update_description="Resolved for report test",
+                updated_at=datetime(2025, 2, 2, 10),
+            )
+        )
+        db.session.commit()
+        resolved_case_id = resolved_case.id
+
+    login(client, "admin")
+    response = client.get(
+        "/admin/reports?category=Academic&status=Closed"
+        "&from_date=2025-02-01&to_date=2025-02-02"
+    )
+    assert response.status_code == 200
+    assert f"#{resolved_case_id}".encode() in response.data
+    assert b"24.0" in response.data
+    assert b"Average resolution (hours)" in response.data
+
+    response = client.get("/admin/reports?category=Academic")
+    assert response.status_code == 200
+    assert b"Active staff workload" in response.data
+    assert b"=1+1" in response.data
+
+    response = client.get("/admin/reports.csv?category=Academic")
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    assert b"'=1+1" in response.data
+    assert b"Private complaint narrative" not in response.data
+    with app.app_context():
+        assert AuditLog.query.filter_by(action="CASE_REPORT_EXPORTED").count() == 1
+
+    assert client.get("/admin/reports?category=Unknown").status_code == 400
+    client.post("/logout")
+    login(client, "student")
+    assert client.get("/admin/reports").status_code == 403
 
 
 def test_admin_audit_page_resolves_actors_across_databases(client):
@@ -1213,6 +1854,106 @@ def test_staff_can_claim_and_update_unassigned_case(client, app):
         )
 
 
+def test_staff_can_escalate_case_and_admin_can_resolve_review(client, app):
+    login(client, "student")
+    client.post(
+        "/cases/new",
+        data={
+            "category": "Wellbeing",
+            "description": "I need support coordinating with another university service.",
+        },
+    )
+    with app.app_context():
+        case_id = SupportCase.query.one().id
+
+    client.post("/logout")
+    login(client, "staff")
+    client.post(f"/cases/{case_id}/claim")
+    reason = (
+        "This case needs cross-service coordination beyond the support team's remit."
+    )
+    response = client.post(
+        f"/cases/{case_id}/escalate",
+        data={"reason": reason},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"Administrator review requested." in response.data
+    with app.app_context():
+        case = db.session.get(SupportCase, case_id)
+        assert case.admin_review_requested
+        assert case.admin_review_reason == reason
+        stored_reason = db.session.execute(
+            db.text(
+                "SELECT admin_review_reason FROM support_case WHERE id = :case_id"
+            ),
+            {"case_id": case_id},
+        ).scalar_one()
+        assert stored_reason != reason
+
+    client.post("/logout")
+    login(client, "student")
+    response = client.get(f"/cases/{case_id}")
+    assert response.status_code == 200
+    assert b"cross-service coordination beyond the support team" not in response.data
+    assert b"Administrator review requested" not in response.data
+
+    client.post("/logout")
+    login(client, "admin")
+    response = client.get("/admin/")
+    assert b"Cases requesting admin review" in response.data
+    response = client.get(f"/cases/{case_id}")
+    assert b"cross-service coordination beyond the support team" in response.data
+    response = client.post(
+        f"/cases/{case_id}/admin-review/resolve",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"Administrator review marked as complete." in response.data
+    with app.app_context():
+        case = db.session.get(SupportCase, case_id)
+        assert not case.admin_review_requested
+        assert case.admin_review_reason == reason
+        assert AuditLog.query.filter_by(
+            action="CASE_ESCALATED_TO_ADMIN",
+            target_id=case_id,
+        ).count() == 1
+        assert AuditLog.query.filter_by(
+            action="CASE_ADMIN_REVIEW_COMPLETED",
+            target_id=case_id,
+        ).count() == 1
+
+
+def test_staff_can_return_owned_case_to_team_queue(client, app):
+    login(client, "student")
+    client.post(
+        "/cases/new",
+        data={
+            "category": "Academic",
+            "description": "I need advice about my upcoming assessment.",
+        },
+    )
+    with app.app_context():
+        case_id = SupportCase.query.one().id
+
+    client.post("/logout")
+    login(client, "staff")
+    client.post(f"/cases/{case_id}/claim")
+    response = client.post(
+        f"/cases/{case_id}/return-to-queue",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"Case returned to the support team queue." in response.data
+    with app.app_context():
+        case = db.session.get(SupportCase, case_id)
+        assert case.assigned_to_id is None
+        assert CaseAssignment.query.filter_by(
+            case_id=case_id,
+            action="unassigned",
+        ).count() == 1
+
+
 def test_staff_cannot_claim_case_assigned_to_another_staff(client, app):
     login(client, "student")
     client.post(
@@ -1447,6 +2188,165 @@ def test_administrator_can_search_and_filter_users(client):
     assert response.status_code == 200
     assert b"Test Student" in response.data
     assert b"Test Staff" not in response.data
+
+
+def test_administrator_can_view_and_edit_user_profile_without_changing_role(
+    client, app
+):
+    with app.app_context():
+        student_id = User.query.filter_by(username="student").one().id
+    login(client, "admin")
+
+    response = client.get(f"/admin/users/{student_id}/profile")
+    assert response.status_code == 200
+    assert b"Related cases" in response.data
+    assert b"Recent account activity" in response.data
+
+    response = client.post(
+        f"/admin/users/{student_id}/profile",
+        data={
+            "username": "student.updated",
+            "first_name": "Updated",
+            "surname": "Student",
+            "email": "updated.student@example.com",
+            "phone_number": "123456",
+            "student_id": "u123",
+            "course": "Computing",
+            "study_level": "Undergraduate",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"User profile updated." in response.data
+    with app.app_context():
+        student = db.session.get(User, student_id)
+        assert student.username == "student.updated"
+        assert student.email == "updated.student@example.com"
+        assert student.student_id == "U123"
+        assert student.role == "student"
+        assert AuditLog.query.filter_by(
+            action="USER_PROFILE_UPDATED", target_id=student_id
+        ).count() == 1
+
+    response = client.post(
+        f"/admin/users/{student_id}/profile",
+        data={
+            "username": "student.updated",
+            "first_name": "Updated",
+            "surname": "Student",
+            "email": "staff@example.com",
+            "student_id": "U123",
+            "course": "Computing",
+        },
+    )
+    assert response.status_code == 200
+    assert b"already in use" in response.data
+    client.post("/logout")
+    login(client, "staff")
+    assert client.get(f"/admin/users/{student_id}/profile").status_code == 403
+
+
+def test_admin_can_send_user_a_one_time_password_reset_link(
+    client, app, monkeypatch
+):
+    sent = []
+    monkeypatch.setattr(
+        "app.auth._send_password_reset_email",
+        lambda email, reset_url: sent.append((email, reset_url)),
+    )
+    with app.app_context():
+        student_id = User.query.filter_by(username="student").one().id
+    login(client, "admin")
+
+    response = client.post(
+        f"/admin/users/{student_id}/reset-password",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"password reset link was sent" in response.data
+    assert len(sent) == 1
+    assert sent[0][0] == "student@example.com"
+    token = urlparse(sent[0][1]).path.rsplit("/", 1)[-1]
+    with app.app_context():
+        assert PasswordResetToken.query.filter_by(user_id=student_id).count() == 1
+        assert AuditLog.query.filter_by(
+            action="ADMIN_PASSWORD_RESET_EMAIL_SENT",
+            target_id=student_id,
+        ).count() == 1
+
+    response = client.post(
+        f"/reset-password/{token}",
+        data={
+            "password": "ReplacementStudentPass123!",
+            "confirm_password": "ReplacementStudentPass123!",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    with app.app_context():
+        student = db.session.get(User, student_id)
+        assert student.check_password("ReplacementStudentPass123!")
+        assert PasswordResetToken.query.filter_by(user_id=student_id).count() == 0
+    assert client.get(f"/reset-password/{token}").status_code == 400
+
+
+def test_admin_reset_email_failure_keeps_account_unchanged(client, app, monkeypatch):
+    def fail_sending(_email, _reset_url):
+        raise RuntimeError("SMTP is not configured.")
+
+    monkeypatch.setattr("app.auth._send_password_reset_email", fail_sending)
+    with app.app_context():
+        student_id = User.query.filter_by(username="student").one().id
+        original_hash = User.query.filter_by(username="student").one().password_hash
+    login(client, "admin")
+
+    response = client.post(
+        f"/admin/users/{student_id}/reset-password",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"reset email could not be sent" in response.data
+    with app.app_context():
+        student = db.session.get(User, student_id)
+        assert student.password_hash == original_hash
+        assert PasswordResetToken.query.filter_by(user_id=student_id).count() == 0
+        assert AuditLog.query.filter_by(
+            action="ADMIN_PASSWORD_RESET_EMAIL_FAILED",
+            target_id=student_id,
+        ).count() == 1
+
+
+def test_administrator_can_reject_pending_staff_application(client, app):
+    client.post(
+        "/register",
+        data={
+            "role": "staff",
+            "first_name": "Pending",
+            "surname": "Applicant",
+            "email": "pending.staff@example.com",
+            "username": "pending.staff",
+            "password": "PendingStaffPass123!",
+        },
+    )
+    with app.app_context():
+        applicant_id = User.query.filter_by(username="pending.staff").one().id
+
+    login(client, "admin")
+    response = client.get("/admin/users?status=pending")
+    assert response.status_code == 200
+    assert b"Pending Applicant" in response.data
+    response = client.post(
+        f"/admin/users/{applicant_id}/reject",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert b"Staff application rejected and removed." in response.data
+    with app.app_context():
+        assert db.session.get(User, applicant_id) is None
+        assert AuditLog.query.filter_by(
+            action="STAFF_APPLICATION_REJECTED",
+            target_id=applicant_id,
+        ).count() == 1
 
 
 def test_administrator_can_change_user_role(client, app):

@@ -1,21 +1,29 @@
 {% extends "base.html" %}
-{% block title %}Create student account - UniCare{% endblock %}
+{% block title %}Create account - UniCare{% endblock %}
 {% block content %}
 <section class="auth-card">
   <div class="auth-heading">
-    <p class="eyebrow">Leeds Trinity University Student Support Service</p>
-    <h1>Create a student account</h1>
+    <p class="eyebrow">BIGIPU University Support Service</p>
+    <h1>{% if selected_role == 'administrator' %}Request administrator access{% elif selected_role == 'staff' %}Apply for staff access{% else %}Create an account{% endif %}</h1>
   </div>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="role">Account type</label>
+    <select id="role" name="role" data-account-role required>
+      <option value="student" {% if selected_role == 'student' %}selected{% endif %}>Student</option>
+      <option value="staff" {% if selected_role == 'staff' %}selected{% endif %}>Staff applicant</option>
+      <option value="administrator" {% if selected_role == 'administrator' %}selected{% endif %}>Administrator applicant</option>
+    </select>
     <label for="first_name">First name</label>
     <input id="first_name" name="first_name" autocomplete="given-name" maxlength="80" required>
     <label for="surname">Surname</label>
     <input id="surname" name="surname" autocomplete="family-name" maxlength="100" required>
-    <label for="student_id">Student ID</label>
-    <input id="student_id" name="student_id" maxlength="20" required>
-    <label for="course">Course</label>
-    <input id="course" name="course" maxlength="150" required>
+    <div data-student-details {% if selected_role != 'student' %}hidden{% endif %}>
+      <label for="student_id">Student ID</label>
+      <input id="student_id" name="student_id" maxlength="20" data-student-required>
+      <label for="course">Course</label>
+      <input id="course" name="course" maxlength="150" data-student-required>
+    </div>
     <label for="study_level">Study level (optional)</label>
     <select id="study_level" name="study_level">
       <option value="">Choose if applicable</option>
@@ -35,9 +43,17 @@
       <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required>
       <button class="password-toggle" type="button" data-password-toggle aria-controls="password" aria-label="Show password">Show</button>
     </div>
-    <p class="field-help">Use at least 12 characters. Accounts created here are student accounts.</p>
-    <button type="submit" class="button primary">Create account</button>
+    <p class="field-help">
+      {% if selected_role == 'student' %}
+      Students must provide a student ID and course.
+      {% elif selected_role == 'staff' %}
+      Staff applications remain inactive until an administrator approves them.
+      {% else %}
+      Administrator applications remain inactive until an existing administrator verifies and approves them. The first administrator must be provisioned through a trusted setup process. Applying does not grant administrator access.
+      {% endif %}
+    </p>
+    <button type="submit" class="button primary">{% if selected_role == 'administrator' %}Submit administrator application{% else %}Create account{% endif %}</button>
   </form>
-  <p class="auth-switch">Already registered? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+  <p class="auth-switch">Already registered? <a href="{{ url_for('auth.login', role=selected_role) }}">Sign in</a></p>
 </section>
 {% endblock %}

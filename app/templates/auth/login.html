@@ -1,11 +1,24 @@
 {% extends "base.html" %}
 {% block title %}{{ role_label or 'Sign in' }} - UniCare{% endblock %}
 {% block content %}
-<section class="auth-card">
+<section class="auth-card{% if selected_role == 'administrator' %} admin-signin-card{% endif %}">
   <div class="auth-heading">
-    <p class="eyebrow">Leeds Trinity University Student Support Service</p>
+    <p class="eyebrow">BIGIPU University Student Support Service</p>
     <h1>{% if role_label %}{{ role_label }} sign in{% else %}Sign in to UniCare{% endif %}</h1>
   </div>
+  {% if selected_role == 'administrator' %}
+  <section class="admin-signin-guide" aria-labelledby="admin-signin-guide-heading">
+    <p class="eyebrow">Administrator portal</p>
+    <h2 id="admin-signin-guide-heading">System-wide oversight and access control</h2>
+    <p>Administrators keep the support service accountable and ensure requests reach the right people.</p>
+    <ul>
+      <li>Oversee all support cases, assignments, priorities and status.</li>
+      <li>Approve staff and administrator applications, manage user access and review escalations.</li>
+      <li>Review recorded activity and verify audit-log integrity.</li>
+    </ul>
+    <p class="field-help">Administrator applications require approval by an existing administrator. Applying does not grant access; case records and management tools remain protected until approval.</p>
+  </section>
+  {% endif %}
   <form method="post" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if selected_role %}<input type="hidden" name="role" value="{{ selected_role }}">{% endif %}
@@ -21,10 +34,15 @@
     <p id="mfa-help" class="field-help">Required if multi-factor authentication is enabled for your account.</p>
     <button type="submit" class="button primary">Sign in</button>
   </form>
+  <p class="auth-switch"><a href="{{ url_for('auth.request_password_reset') }}">Forgot your password?</a></p>
   {% if selected_role == 'student' or not selected_role %}
   <p class="auth-switch">New student? <a href="{{ url_for('auth.register') }}">Create an account</a></p>
-  {% else %}
-  <p class="auth-switch">Staff and admin accounts are created by an administrator.</p>
+  {% elif selected_role == 'staff' %}
+  <p class="auth-switch">Need staff access? <a href="{{ url_for('auth.register', role='staff') }}">Apply for a staff account</a></p>
+  <p class="auth-switch">Staff applications are reviewed before access to support cases is enabled.</p>
+  {% elif selected_role == 'administrator' %}
+  <p class="auth-switch">Need administrator access? <a href="{{ url_for('auth.register', role='administrator') }}">Apply for an administrator account</a></p>
+  <p class="auth-switch">An existing administrator must approve your application before you can sign in.</p>
   {% endif %}
   <p class="auth-switch"><a href="{{ url_for('main.index') }}">Choose another account type</a></p>
 </section>

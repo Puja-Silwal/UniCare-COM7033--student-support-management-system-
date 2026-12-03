@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}System status - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">System administration</p>
+    <h1>System and security status</h1>
+    <p class="field-help">Read-only checks for service availability and security configuration. Secret values are never displayed.</p>
+  </div>
+  <a class="button secondary" href="{{ url_for('admin.overview') }}">Back to overview</a>
+</div>
+
+<section class="panel" aria-labelledby="system-checks-heading">
+  <h2 id="system-checks-heading">Current checks</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Check</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for check in checks %}
+        <tr>
+          <th scope="row">{{ check.name }}</th>
+          <td>
+            <span class="status {% if check.healthy %}status-closed{% else %}status-awaiting-student{% endif %}">
+              {{ check.status }}
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<p class="field-help">A configured encryption key does not prove that it matches previously encrypted records. Confirm compatibility using an approved recovery procedure; never replace the key on a database containing encrypted case data.</p>
+<p class="field-help">Email status reports configuration readiness only; it does not send a probe email or guarantee the SMTP service is reachable. Notifications use the same protected SMTP environment settings as password-reset emails. This page does not reveal server names, addresses, credentials or encryption-key values.</p>
+{% endblock %}

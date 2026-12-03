@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Reports and analytics - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">System administration</p>
+    <h1>Reports and analytics</h1>
+    <p class="field-help">Live case statistics from the support database. Case narratives are excluded from exports.</p>
+  </div>
+  <a class="button primary" href="{{ url_for('admin.export_report', category=filters.category, status=filters.status, from_date=filters.from_date, to_date=filters.to_date) }}">Export CSV</a>
+</div>
+
+<form class="filter-panel" method="get" action="{{ url_for('admin.reports') }}">
+  <div class="filter-grid">
+    <div>
+      <label for="category">Category</label>
+      <select id="category" name="category">
+        <option value="">All categories</option>
+        {% for category in categories %}
+        <option value="{{ category }}" {% if filters.category == category %}selected{% endif %}>{{ category }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">All statuses</option>
+        {% for status in statuses %}
+        <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ status }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="from_date">Submitted from</label>
+      <input id="from_date" name="from_date" type="date" value="{{ filters.from_date }}">
+    </div>
+    <div>
+      <label for="to_date">Submitted to</label>
+      <input id="to_date" name="to_date" type="date" value="{{ filters.to_date }}">
+    </div>
+  </div>
+  <div class="filter-actions">
+    <button class="button primary" type="submit">Apply filters</button>
+    <a class="button secondary" href="{{ url_for('admin.reports') }}">Clear</a>
+  </div>
+</form>
+
+<section class="dashboard-summary" aria-label="Report summary">
+  <article class="summary-card summary-total">
+    <span class="summary-label">Matching cases</span>
+    <strong>{{ total_cases }}</strong>
+  </article>
+  <article class="summary-card summary-closed">
+    <span class="summary-label">Closed cases</span>
+    <strong>{{ closed_cases }}</strong>
+  </article>
+  <article class="summary-card summary-active">
+    <span class="summary-label">Recorded resolution times</span>
+    <strong>{{ resolution_count }}</strong>
+  </article>
+  <article class="summary-card summary-review">
+    <span class="summary-label">Average resolution (hours)</span>
+    <strong>{{ average_resolution_hours if average_resolution_hours is not none else "—" }}</strong>
+  </article>
+</section>
+<p class="field-help">Resolution averages include closed cases with a recorded transition to Closed in case history. Older cases without that history are not estimated.</p>
+
+<div class="report-grid">
+  <section class="panel report-panel" aria-labelledby="category-report-heading">
+    <h2 id="category-report-heading">Cases by category</h2>
+    {% if category_rows %}
+    <ul class="report-bars">
+      {% for row in category_rows %}
+      <li>
+        <div class="report-bar-label"><span>{{ row.name }}</span><strong>{{ row.count }}</strong></div>
+        <div class="report-bar-track" aria-hidden="true"><span style="width: {{ row.percent }}%"></span></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="field-help">No cases match these filters.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel report-panel" aria-labelledby="status-report-heading">
+    <h2 id="status-report-heading">Cases by status</h2>
+    <ul class="report-bars">
+      {% for row in status_rows %}
+      <li>
+        <div class="report-bar-label"><span>{{ row.name }}</span><strong>{{ row.count }}</strong></div>
+        <div class="report-bar-track" aria-hidden="true"><span style="width: {{ row.percent }}%"></span></div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="admin-recent-section" aria-labelledby="workload-heading">
+  <div class="admin-section-heading"><h2 id="workload-heading">Active staff workload</h2></div>
+  {% if staff_workload %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Staff member</th><th>Active assigned cases</th></tr></thead>
+      <tbody>
+        {% for staff in staff_workload %}
+        <tr><td>{{ staff.name }}</td><td>{{ staff.count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="field-help">No matching active cases are currently assigned to staff.</p>
+  {% endif %}
+</section>
+
+<section class="admin-recent-section" aria-labelledby="report-cases-heading">
+  <div class="admin-section-heading">
+    <h2 id="report-cases-heading">Matching case records</h2>
+    <span class="field-help">{{ total_cases }} record{% if total_cases != 1 %}s{% endif %}</span>
+  </div>
+  {% if cases %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Case</th><th>Category</th><th>Status</th><th>Priority</th><th>Submitted</th><th>Assigned staff</th><th>Resolution hours</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for row in cases %}
+        <tr>
+          <td>#{{ row.case.id }}</td>
+          <td>{{ row.case.category }}</td>
+          <td><span class="status status-{{ row.case.status|lower|replace(' ', '-') }}">{{ row.case.status }}</span></td>
+          <td>{{ row.case.priority }}</td>
+          <td>{{ row.case.submission_date.strftime('%d %b %Y') }}</td>
+          <td>{{ row.case.assigned_to.full_name if row.case.assigned_to else "Unassigned" }}</td>
+          <td>{{ row.resolution_hours if row.resolution_hours is not none else "—" }}</td>
+          <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=row.case.id) }}">View</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <section class="empty-state"><h3>No matching cases</h3><p>Change or clear the report filters to see case records.</p></section>
+  {% endif %}
+</section>
+{% endblock %}

@@ -7,7 +7,8 @@ The application uses a modular Flask Blueprint structure:
 - `main`: entry routing
 - `auth`: login and logout
 - `cases`: student and staff case workflows
-- `admin`: user lifecycle and audit view
+- `admin`: user lifecycle, reporting, department management and audit view
+- `notifications` and `mailer`: event-specific, privacy-conscious email alerts using the protected SMTP configuration
 - `models`: SQLAlchemy entities
 - `audit`: shared audit logging
 - `crypto`: application-layer field encryption
@@ -20,8 +21,9 @@ The audit store keeps actor IDs without a cross-database foreign key; the admini
 
 ## Core entities
 
-- User: credentials, role, first name, surname, optional phone number, course, study level and active status
-- SupportCase: student, category, encrypted description, status, priority, sharing consent and current assignee
+- User: credentials, role, first name, surname, optional phone number, course, study level, department assignment, active status and staff-approval status
+- SupportDepartment and DepartmentCategory: active support teams and their configured case-category scope
+- SupportCase: student, category, encrypted description, status, priority, sharing consent, current assignee and encrypted administrator-review request
 - CaseMessage: encrypted student/staff communications on authorized open cases
 - CaseNote: individually encrypted, append-only internal staff notes
 - CaseHistory: status changes and non-sensitive case activity summaries
@@ -31,11 +33,17 @@ The audit store keeps actor IDs without a cross-database foreign key; the admini
 ## Access model
 
 - Student: create and view only their own cases; edit or withdraw a request only while it is new and unassigned
-- Staff: search/filter assigned or unassigned active cases, claim an unassigned case, and update cases assigned to them
-- Administrator: search/filter all cases and users, manage roles, assignments and case oversight; self-role changes are denied
-- Public navigation: role-specific sign-in portals improve clarity, while the submitted portal selection is checked against the stored account role and does not grant privileges
+- Staff: submit an access application that remains inactive until approval; once approved, search/filter assigned or unassigned active cases, claim or return cases, update owned cases, and request administrator review
+- Administrator: access all cases and users, approve/reject staff and administrator applications, manage roles, profiles, department assignments and categories, review reports, escalations and audit events; self-role changes are denied
+- Public navigation: role-specific sign-in portals improve clarity; students self-register, staff/admin applicants remain inactive until approval by an existing administrator, and the first administrator is provisioned through a trusted setup process
 
 Staff-only notes are hidden from students by route and template logic. Each note is retained as a separate encrypted record instead of replacing prior notes. Case history presents only a restricted, non-sensitive summary to students. Assignment history records both assigning and unassigning actions while `SupportCase.assigned_to_id` remains the current assignment. Withdrawals preserve the case and audit record rather than deleting data. Server-side role checks remain the primary control.
+
+Staff without a department handle unassigned requests across the Academic, Financial, Wellbeing, Disability, Accommodation and Other categories. Department-assigned staff can claim unassigned cases only in that department's configured categories; any case already assigned to them remains visible. Staff must claim a case before updating it and may return an owned case to the team queue. For a staff complaint, privacy/access issue, cross-service coordination or a matter outside staff authority, assigned staff can submit an encrypted administrator-review request. The review reason is hidden from students; administrators can see and resolve it. Immediate safety concerns must follow the university's urgent safeguarding or emergency procedure rather than relying on the case queue.
+
+Administrators can filter live case reports by category, status and date, review category/status trends and active staff workloads, and export case metadata without request narratives. Administrator profile changes and password-reset email requests are audited; reset links follow the existing single-use, time-limited password recovery flow.
+
+Email alerts cover new cases, assignments, status changes, case messages and administrator-review requests/resolutions. Recipients are limited to affected students, assigned staff and active approved administrators as appropriate. Emails include only the case number, event label and an authenticated case link, never case narratives, message text or review reasons. SMTP delivery failures are logged and shown to the user after the case transaction commits; they do not undo a saved case change. The administrator status page checks service connectivity and security-policy indicators without displaying secret values. It cannot verify that a configured encryption key matches old ciphertext.
 
 Students can change an optional consent preference for sharing relevant case details with other university support services. The assigned support team can still manage a request when consent is not given. Staff and administrators set case priority; students cannot change it. Students can message on their own open cases, assigned staff on their cases, and administrators on active cases. Messages use the same field encryption as descriptions and staff notes.
 
@@ -183,7 +191,7 @@ classDiagram
 
 ## Limitations
 
-- No production identity provider or MFA
+- No production identity provider; application-level authenticator MFA is implemented and can be required by policy
 - In-memory rate-limit state is per process and resets on restart; production multi-worker deployments need shared storage or equivalent reverse-proxy controls.
 - Audit writes and operational-data writes span two SQLite files and are not atomic; a production system requiring transactional audit guarantees should use a shared database transaction or an outbox design.
 - No database backup automation

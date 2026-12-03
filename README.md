@@ -1,21 +1,24 @@
 # UniCare Student Support Case Management
 
-UniCare is a secure Flask and SQLite web application for the Leeds Trinity University Student Support Service. Students can submit support requests; staff manage assigned cases; administrators manage users and oversight.
+UniCare is a secure Flask and SQLite web application for the BIGIPU University Student Support Service. Students can submit support requests; staff manage assigned cases; administrators manage users and oversight.
 
 ## Features
 
 - Password-hashed account authentication with secure session defaults
+- Email-based password recovery using short-lived, single-use reset links
+- Privacy-conscious email notifications for case submissions, assignments, status changes, messages and administrator reviews
 - Optional authenticator-app MFA with single-use recovery codes; MFA can be required by server policy
 - Fifteen-minute inactivity expiry and a 15-minute lockout after five failed sign-ins
-- Student self-registration with server-side validation
+- Student self-registration with server-side validation; staff and administrator applications remain inactive until an existing administrator approves them
 - Structured user profiles with separate first name and surname, optional phone number and study level
 - Role-based access for student, staff and administrator users
 - Landing page with separate Student, Staff and Admin sign-in portals
 - Compact side-by-side desktop landing page that stacks responsively on small screens
-- Leeds Trinity-inspired campus illustration, university colours and support-area icons
+- BIGIPU University branding, campus illustration, university colours and support-area icons
 - Accessible support FAQ, skip navigation, password visibility controls and live request-length guidance
 - Students choose a support category before completing the request form
 - Staff can claim unassigned cases before editing them
+- Staff can return owned cases to the team queue and request administrator review for escalations
 - Students and assigned staff can exchange encrypted messages on open cases
 - Staff and administrators can set case triage priority
 - Students can record and later change consent to share relevant case details
@@ -32,6 +35,12 @@ UniCare is a secure Flask and SQLite web application for the Leeds Trinity Unive
 - Audit logging of security and case events
 - Case-view auditing and an append-only, SHA-256 hash-chained audit log
 - User activation/deactivation by administrators
+- Administrator approval and rejection of staff and administrator applications
+- Administrator overview of system-wide case counts, pending staff/admin applications and escalated reviews
+- Administrator portal guidance covering case oversight, staff access decisions, escalations, account governance and audit integrity
+- Administrator case reports with date/category/status filters, workload summaries and metadata-only CSV exports
+- Administrator profile editing, audited password-reset email requests, and department/category access management for staff
+- Read-only administrator status checks for database connections, audit integrity, email readiness and security policy
 - Active cases return to the queue when assigned staff are deactivated or lose the staff role; closed cases remain archived
 - Administrator control of existing user roles
 - Administrator search and filters for cases and user accounts
@@ -65,6 +74,19 @@ UniCare is a secure Flask and SQLite web application for the Leeds Trinity Unive
    py -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
    Set the resulting values as `SECRET_KEY` and `ENCRYPTION_KEY` environment variables, and retain them securely for later runs. UniCare refuses to start if either value is missing. For an existing database, configure the same `ENCRYPTION_KEY` that was used to encrypt its case text; changing it requires a planned key migration.
+   Configure `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_USE_TLS`, and `MAIL_DEFAULT_SENDER` to enable password reset emails and case-event notifications. Set `PASSWORD_RESET_BASE_URL` to the address users open (for example `http://127.0.0.1:5000` locally; use the public HTTPS URL in production). Keep email credentials in protected environment variables, never in source control. Until email delivery is configured, reset and case-notification emails cannot be sent.
+   For Gmail, use `smtp.gmail.com`, port `587`, TLS, and a Google App Password (not your regular account password). Enable 2-Step Verification and create an App Password in your Google Account security settings. Enter the account and App Password through PowerShell's secure credential prompt:
+   ```powershell
+   $env:MAIL_SERVER = "smtp.gmail.com"
+   $env:MAIL_PORT = "587"
+   $env:MAIL_USE_TLS = "true"
+   $credential = Get-Credential -UserName "your-account@gmail.com" -Message "Enter your Google App Password"
+   $env:MAIL_USERNAME = $credential.UserName
+   $env:MAIL_PASSWORD = $credential.GetNetworkCredential().Password
+   $env:MAIL_DEFAULT_SENDER = $credential.UserName
+   $env:PASSWORD_RESET_BASE_URL = "http://127.0.0.1:5000"
+   ```
+   Run `py run.py` in that same PowerShell window. These variables apply only to that window and are not saved to the repository. Never paste passwords into chat or commit them to the project.
    Set `MFA_REQUIRED=true` to require authenticator-app MFA for every account. With this enabled, users are directed to set up MFA in Account settings before using other features. Leave it unset or false for optional MFA.
 5. Initialise demonstration accounts:
    ```powershell
@@ -81,6 +103,8 @@ On startup, an existing database is upgraded once. Before legacy audit records a
 ## Demonstration Accounts
 
 Run `py scripts\seed.py` to create synthetic administrator, staff and student accounts. The script prompts for a unique password of at least 12 characters for each account it creates; passwords are not stored in the source code. Existing accounts are left unchanged. These accounts are for local demonstration only and must be replaced or disabled before deployment.
+
+Administrator applicants can apply from the Admin sign-in page, but remain inactive until an existing administrator verifies and approves them. Provision the first administrator through a trusted setup process; public registration cannot bootstrap privileged access.
 
 ## Tests
 

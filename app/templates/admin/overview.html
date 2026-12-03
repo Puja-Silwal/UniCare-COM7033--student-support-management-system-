@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}Admin overview - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">System administration</p>
+    <h1>Admin overview</h1>
+    <p class="field-help">A live snapshot of support cases and account activity.</p>
+  </div>
+  <a class="button primary" href="{{ url_for('cases.dashboard') }}">View all cases</a>
+</div>
+
+<section class="admin-workflow-guide" aria-labelledby="admin-workflow-heading">
+  <div class="admin-workflow-heading">
+    <p class="eyebrow">Administrator responsibilities</p>
+    <h2 id="admin-workflow-heading">Administrator workflow</h2>
+    <p>Use this sequence to oversee cases, make access decisions and maintain an accountable service.</p>
+  </div>
+  <ol class="admin-workflow-steps">
+    <li class="admin-workflow-step">
+      <span class="admin-workflow-number">01</span>
+      <h3>Review the workload</h3>
+      <p>Check new, active, unassigned and escalated case counts, then open the queue to filter and review individual requests.</p>
+      <a class="text-link" href="{{ url_for('cases.dashboard') }}">Open case dashboard</a>
+    </li>
+    <li class="admin-workflow-step">
+      <span class="admin-workflow-number">02</span>
+      <h3>Direct case handling</h3>
+      <p>Review case history, set status and priority, assign an active staff member, add internal notes or archive a case when appropriate.</p>
+      <a class="text-link" href="{{ url_for('cases.dashboard') }}">Manage cases</a>
+    </li>
+    <li class="admin-workflow-step">
+      <span class="admin-workflow-number">03</span>
+      <h3>Approve staff and administrator access</h3>
+      <p>Review pending staff and administrator applications. Verify an applicant’s identity and authority before approval; applicants cannot access case data beforehand.</p>
+      <a class="text-link" href="{{ url_for('admin.users', status='pending') }}">Review pending applications</a>
+    </li>
+    <li class="admin-workflow-step">
+      <span class="admin-workflow-number">04</span>
+      <h3>Manage accounts and roles</h3>
+      <p>Create accounts, update approved users’ roles, and enable or disable access. Active cases return to the queue when staff lose access.</p>
+      <a class="text-link" href="{{ url_for('admin.users') }}">Manage users</a>
+    </li>
+    <li class="admin-workflow-step">
+      <span class="admin-workflow-number">05</span>
+      <h3>Resolve staff escalations</h3>
+      {% if review_count %}
+      <p>{{ review_count }} case{% if review_count != 1 %}s are{% else %} is{% endif %} awaiting administrator review. Read the staff request, decide next steps and mark the review complete.</p>
+      <a class="text-link" href="#admin-reviews-heading">Open review queue</a>
+      {% else %}
+      <p>Review requests from staff appear here when a case needs administrator attention.</p>
+      {% endif %}
+    </li>
+    <li class="admin-workflow-step">
+      <span class="admin-workflow-number">06</span>
+      <h3>Protect accountability</h3>
+      <p>Review case and account activity, verify the audit chain, and keep your own password and multi-factor authentication up to date.</p>
+      <div class="admin-workflow-links">
+        <a class="text-link" href="{{ url_for('admin.audit') }}">Review audit log</a>
+        <a class="text-link" href="{{ url_for('auth.account') }}">Secure your account</a>
+      </div>
+    </li>
+  </ol>
+  <p class="admin-privacy-note">Use privileged case access only for legitimate support oversight. Urgent safety concerns must follow the university’s established safeguarding or emergency process, not rely on the case queue.</p>
+</section>
+
+<section aria-label="Case overview">
+  <h2 class="admin-section-title">Support cases</h2>
+  <div class="dashboard-summary">
+    <article class="summary-card summary-total">
+      <span class="summary-label">Total cases</span>
+      <strong>{{ total_cases }}</strong>
+    </article>
+    <article class="summary-card summary-new">
+      <span class="summary-label">New requests</span>
+      <strong>{{ new_cases }}</strong>
+    </article>
+    <article class="summary-card summary-active">
+      <span class="summary-label">Active cases</span>
+      <strong>{{ active_cases }}</strong>
+    </article>
+    <article class="summary-card summary-unassigned">
+      <span class="summary-label">Unassigned open cases</span>
+      <strong>{{ unassigned_cases }}</strong>
+    </article>
+    <article class="summary-card summary-review">
+      <span class="summary-label">Admin reviews requested</span>
+      <strong>{{ review_count }}</strong>
+    </article>
+  </div>
+</section>
+
+<section class="admin-account-panel" aria-labelledby="admin-accounts-heading">
+  <div>
+    <h2 id="admin-accounts-heading">Accounts</h2>
+    <p class="field-help">Current account access across UniCare.</p>
+  </div>
+  <div class="admin-account-counts">
+    <p><strong>{{ active_users }}</strong><span>Active</span></p>
+    <p><strong>{{ disabled_users }}</strong><span>Disabled</span></p>
+    <p><strong>{{ pending_staff }}</strong><span>Staff pending</span></p>
+    <p><strong>{{ pending_administrators }}</strong><span>Admin pending</span></p>
+  </div>
+  <a class="button secondary" href="{{ url_for('admin.users', status='pending') }}">Review pending applications</a>
+</section>
+
+{% if review_cases %}
+<section class="admin-recent-section" aria-labelledby="admin-reviews-heading">
+  <div class="admin-section-heading">
+    <h2 id="admin-reviews-heading">Cases requesting admin review</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Case</th><th>Student</th><th>Category</th><th>Priority</th><th>Requested</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for case in review_cases %}
+        <tr>
+          <td>#{{ case.id }}</td>
+          <td>{{ case.student.full_name }}</td>
+          <td>{{ case.category }}</td>
+          <td>{{ case.priority }}</td>
+          <td>{{ case.last_updated.strftime('%d %b %Y') }}</td>
+          <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=case.id) }}">Review</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="admin-recent-section" aria-labelledby="recent-cases-heading">
+  <div class="admin-section-heading">
+    <h2 id="recent-cases-heading">Recently updated cases</h2>
+    <a class="text-link" href="{{ url_for('cases.dashboard') }}">Open case dashboard</a>
+  </div>
+  {% if recent_cases %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Case</th>
+          <th>Student</th>
+          <th>Category</th>
+          <th>Status</th>
+          <th>Priority</th>
+          <th>Last updated</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for case in recent_cases %}
+        <tr>
+          <td>#{{ case.id }}</td>
+          <td>{{ case.student.full_name }}</td>
+          <td>{{ case.category }}</td>
+          <td><span class="status status-{{ case.status|lower|replace(' ', '-') }}">{{ case.status }}</span></td>
+          <td>{{ case.priority }}</td>
+          <td>{{ case.last_updated.strftime('%d %b %Y') }}</td>
+          <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=case.id) }}">View</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <section class="empty-state">
+    <h3>No support cases yet</h3>
+    <p>New student requests will appear here.</p>
+  </section>
+  {% endif %}
+</section>
+
+<section class="admin-quick-links" aria-label="Administration tools">
+  <a class="admin-tool-card" href="{{ url_for('admin.users') }}">
+    <span class="eyebrow">Accounts and roles</span>
+    <strong>User management</strong>
+    <span>Search accounts, update roles and manage access.</span>
+  </a>
+  <a class="admin-tool-card" href="{{ url_for('admin.audit') }}">
+    <span class="eyebrow">Integrity and oversight</span>
+    <strong>Audit log</strong>
+    <span>Review recorded activity and verify the audit chain.</span>
+  </a>
+  <a class="admin-tool-card" href="{{ url_for('admin.reports') }}">
+    <span class="eyebrow">Analytics and exports</span>
+    <strong>Reports</strong>
+    <span>Filter case trends, review staff workload and export a privacy-conscious CSV.</span>
+  </a>
+  <a class="admin-tool-card" href="{{ url_for('admin.departments') }}">
+    <span class="eyebrow">Staff responsibilities</span>
+    <strong>Departments</strong>
+    <span>Assign approved staff and configure their case-category queue permissions.</span>
+  </a>
+  <a class="admin-tool-card" href="{{ url_for('admin.system_status') }}">
+    <span class="eyebrow">System and security</span>
+    <strong>System status</strong>
+    <span>Check database availability, audit integrity, email readiness and security policy status.</span>
+  </a>
+</section>
+{% endblock %}

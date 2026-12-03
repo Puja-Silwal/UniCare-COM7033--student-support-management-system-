@@ -4,13 +4,14 @@
 
 1. Create a virtual environment and install `requirements.txt`.
 2. Set strong `SECRET_KEY` and `ENCRYPTION_KEY` values, plus `DATABASE_URL`, `AUDIT_DATABASE_URL`, `MFA_REQUIRED=true`, and `FLASK_ENV=production`. The app refuses to start without both keys. Existing databases must keep the encryption key they were created with unless a tested key migration is performed. Keep the operational and audit database URLs on separate, access-controlled files.
-3. Initialise a database through `scripts/seed.py`.
+3. Initialise the assessment database through `scripts/seed.py`. For a live deployment, provision the first administrator through a trusted setup process; public administrator applications stay inactive until an existing administrator approves them.
 4. Run using a WSGI server rather than Flask's development server.
 5. Place the application behind HTTPS and a reverse proxy.
 6. Restrict access to both database files, their containing directories, and migration backups.
 7. Configure `RATELIMIT_STORAGE_URI` to a shared store such as Redis when using multiple WSGI workers. The default `memory://` backend is intended for local or single-process assessment use only.
 8. Account lockout is applied after five failed sign-ins for 15 minutes. Review support and recovery procedures before deploying to shared networks.
 9. Each user must enroll an authenticator app before accessing other features when `MFA_REQUIRED=true`. Recovery codes are displayed once; users should store them securely. The encryption key protects stored MFA secrets and must be included in protected backup and recovery procedures.
+10. Configure `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_USE_TLS=true`, and `MAIL_DEFAULT_SENDER` for password reset delivery and case-event notifications. Set `PASSWORD_RESET_BASE_URL` to the public HTTPS origin; it is used for links in both reset and notification emails. Reset links expire after 30 minutes and can be used once. Notification messages contain only the case number, event and authenticated case link. Keep SMTP credentials in the host's secret manager or protected environment, not in source control.
 
 ## Key management
 

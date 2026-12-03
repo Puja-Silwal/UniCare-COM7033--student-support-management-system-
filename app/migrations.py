@@ -13,11 +13,14 @@ from app.models import (
     CaseHistory,
     CaseMessage,
     CaseNote,
+    DepartmentCategory,
     MFARecoveryCode,
+    SupportDepartment,
     SupportCase,
+    User,
 )
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 5
 
 
 def _column_names(connection, table_name):
@@ -574,8 +577,49 @@ def upgrade_schema(engine):
                 )
             MFARecoveryCode.__table__.create(connection, checkfirst=True)
 
+        if version < 4 and "user" in tables:
+            user_columns = _column_names(connection, "user")
+            if "is_approved" not in user_columns:
+                connection.exec_driver_sql(
+                    'ALTER TABLE "user" ADD COLUMN is_approved '
+                    "BOOLEAN NOT NULL DEFAULT 1"
+                )
+            if "support_case" in tables:
+                case_columns = _column_names(connection, "support_case")
+                if "admin_review_requested" not in case_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE support_case ADD COLUMN "
+                        "admin_review_requested BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                if "admin_review_reason" not in case_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE support_case ADD COLUMN admin_review_reason TEXT"
+                    )
+
+        if version < 5:
+            SupportDepartment.__table__.create(connection, checkfirst=True)
+            DepartmentCategory.__table__.create(connection, checkfirst=True)
+            if "user" in tables:
+                user_columns = _column_names(connection, "user")
+                if "department_id" not in user_columns:
+                    connection.exec_driver_sql(
+                        'ALTER TABLE "user" ADD COLUMN department_id '
+                        "INTEGER REFERENCES support_departments(id)"
+                    )
+                connection.exec_driver_sql(
+                    "CREATE INDEX IF NOT EXISTS ix_user_department_id "
+                    'ON "user" (department_id)'
+                )
+
         tables = set(inspect(connection).get_table_names())
-        for model in (SupportCase, AuditLog, CaseMessage, MFARecoveryCode):
+        for model in (
+            SupportCase,
+            AuditLog,
+            CaseMessage,
+            MFARecoveryCode,
+            SupportDepartment,
+            DepartmentCategory,
+        ):
             if model.__table__.name in tables:
                 for index in model.__table__.indexes:
                     index.create(connection, checkfirst=True)

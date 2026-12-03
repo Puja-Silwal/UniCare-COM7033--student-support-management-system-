@@ -17,7 +17,11 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Personal data export | Export contains only the user's permitted data and excludes staff notes and other users' cases |
 | Session lifetime and revocation | Sign-in uses a permanent signed session cookie with a 15-minute inactivity lifetime; server-side version checks revoke sessions after role, account status or password changes |
 | Secret configuration | Application startup rejects missing session or encryption keys |
-| Student registration | Valid user is created as student and can sign in |
+| Student registration | Valid student account is created and can sign in |
+| Staff application | Public staff registration creates a pending account that cannot sign in until approved |
+| Administrator application | Public administrator registration creates an inactive, unapproved account that cannot sign in |
+| Staff/admin approval | Existing administrator can approve or reject pending staff and administrator applications; approval and rejection are audited |
+| Public role boundary | Public registration never grants active staff or administrator privileges |
 | Profile fields | First name, surname, phone number and study level are saved |
 | Invalid registration | Invalid email, username or short password is rejected |
 | Duplicate registration | Existing student ID cannot be registered again |
@@ -41,8 +45,19 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Object-level authorisation | Student cannot view another student's case |
 | Role restrictions | Student cannot use staff update or administrator routes |
 | Staff claim and update | Staff claims an unassigned case before updating it |
+| Staff returns a case | Assigned staff can return an eligible case to the team queue |
+| Staff escalation | Assigned staff can request administrator review; the reason is encrypted and hidden from students |
+| Administrator review | Administrators can find escalated cases and mark reviews complete |
 | Staff authorization | Staff cannot view or claim another staff member's case or forge a reassignment |
 | Administrator workflow | Administrator can create and disable a user |
+| Administrator profile and reset | Administrator can update user profiles and request a single-use password reset email; delivery failure leaves the existing password unchanged |
+| Administrator reports | Filters and summary counts match case data; CSV exports omit case narratives and record an audit event |
+| Department permissions | Administrator assigns active approved staff and categories; scoped staff can view/claim only permitted unassigned cases |
+| Department migration | Legacy schema gains department tables and nullable user assignment while existing user and case records remain intact |
+| Case notifications | New-case, assignment, status, message and review events email only their relevant parties; messages exclude private case text |
+| Notification failure | A committed case persists when SMTP fails and the user is shown a delivery warning |
+| SMTP mailer | Outbound email uses configured STARTTLS and authentication without exposing secret values |
+| Administrator system status | Administrator can see service/security checks without secret values; non-admin access is denied |
 | Staff deactivation | Active cases are returned to the queue; closed cases retain their assignment |
 | Administrator filters | Administrator can search users and filter by role and account status |
 | Role administration | Administrator can change another user's role but not their own |
@@ -51,15 +66,15 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 - **Unit-level checks:** password hash generation and verification.
 - **Integration tests:** Flask routes, role authorisation, SQL persistence, migrations, audit records, throttling and request limits.
-- **End-to-end tests:** Playwright drives a real browser through registration, student case submission, staff assignment/update, staff-note privacy, role denial and administrator audit review. It also checks the homepage FAQ and skip link, password visibility controls and live request-length guidance.
+- **End-to-end tests:** Playwright drives a real browser through student and administrator registration, approval-gated administrator access, student case submission, staff assignment/update, staff-note privacy, role denial and administrator audit review. It also checks the homepage FAQ and skip link, password visibility controls and live request-length guidance.
 
 ## Latest run
 
-On 2026-12-02, after implementing authenticator-app MFA and upgrading the vulnerable Flask, cryptography and pytest pins, `.venv\Scripts\python.exe -m pytest -q` completed with **47 passed in 158.93 seconds**, including the unit/integration, browser end-to-end and bounded availability checks. `.venv\Scripts\pip-audit.exe --strict` reported **no known vulnerabilities**. The browser suite was rerun after the MFA login field adjustment: **3 passed**.
+After adding case notifications and the administrator system-status page, `python -m pytest -q` completed with **69 passed in 113.19 seconds** on 3 December 2026, including unit/integration, browser end-to-end and bounded availability checks. `python -m compileall -q app tests`, `git diff --check`, and `python -m pip_audit --strict` also completed successfully. The dependency audit found no known vulnerabilities.
 
 ## Browser end-to-end tests
 
-The Playwright suite runs the application on an ephemeral local port with isolated SQLite files and CSRF enabled. It covers student registration and privilege boundaries, a student-to-staff case workflow, staff-only note privacy, administrator audit review, accessible landing-page help, password visibility controls and case-description length feedback. It uses synthetic users and case text only.
+The Playwright suite runs the application on an ephemeral local port with isolated SQLite files and CSRF enabled. It covers student registration and privilege boundaries, an administrator application and approval workflow, a student-to-staff case workflow, staff-only note privacy, administrator audit review, accessible landing-page help, password visibility controls and case-description length feedback. It uses synthetic users and case text only.
 
 Install the browser once, then run the browser tests:
 
@@ -127,7 +142,7 @@ The test names below are in `tests/test_app.py`. Results refer to the latest ful
 | Spoofing | A person using another user's credentials could access restricted support records. | `test_login_and_password_hash`; `test_role_portal_selection_and_role_matched_login`; `test_invalid_login_and_logout`; MFA enrollment/login/replay and required-policy tests | MFA tests cover TOTP and replay protection. Stolen devices, compromised recovery codes and weak or leaked passwords remain risks. |
 | Tampering | A user could alter a request, omit CSRF protection, or forge assignment/status changes. | `test_csrf_rejects_post_without_token`; `test_student_can_edit_new_unassigned_case_and_see_safe_history`; `test_student_case_submission_rejects_invalid_category`; `test_staff_cannot_forge_case_assignment`; `test_sqlite_foreign_keys_reject_orphan_case_notes` | Passed. These tests cover selected request and database integrity controls, not every possible tampering attempt. |
 | Repudiation | A user could dispute a submission or assignment change. | `test_student_can_withdraw_new_case_without_deleting_history` checks the withdrawal audit record; `test_administrator_assignment_changes_are_recorded` checks durable assignment history. | Passed. The tests do not verify every audit event, field, or operational log-retention process. |
-| Information disclosure | A student or staff member could read another person's case or a staff-only note; a database reader could view protected free text. | `test_student_cannot_view_another_students_case`; `test_staff_cannot_view_case_assigned_to_another_staff`; `test_student_can_edit_new_unassigned_case_and_see_safe_history`; `test_student_can_create_case`; `test_staff_can_claim_and_update_unassigned_case` | Passed. Tests verify selected authorization and at-rest encryption behaviours; host compromise or encryption-key exposure remains a risk. |
+| Information disclosure | A student or staff member could read another person's case or a staff-only note; a database reader could view protected free text. | `test_student_cannot_view_another_students_case`; `test_staff_cannot_view_case_assigned_to_another_staff`; `test_admin_can_create_department_and_scope_staff_case_queue`; `test_missing_staff_department_relation_grants_no_unassigned_categories`; `test_case_event_emails_go_only_to_relevant_users_without_case_text`; `test_admin_system_status_is_read_only_and_hides_secrets`; `test_student_can_edit_new_unassigned_case_and_see_safe_history`; `test_student_can_create_case`; `test_staff_can_claim_and_update_unassigned_case` | Passed. Tests verify selected authorization and at-rest encryption behaviours; host compromise or encryption-key exposure remains a risk. |
 | Denial of service | Excessive requests could make support workflows unavailable. | `test_login_and_registration_limits_repeated_posts`; `test_request_body_size_is_bounded`; `test_authenticated_case_dashboard_remains_available_under_bounded_load` | Passed for bounded local test-client and 25-request dashboard checks. The measured check used five workers and 50 synthetic cases; it does not demonstrate network-flood resistance or production capacity. Per-IP counters use in-memory storage by default; broader deployment needs shared storage and host/reverse-proxy controls. |
 | Elevation of privilege | A student could reach administrator/staff functions, or an account could grant itself unauthorized privileges. | `test_student_cannot_use_staff_or_admin_routes`; `test_role_portal_selection_and_role_matched_login`; `test_administrator_cannot_change_own_role`; `test_staff_cannot_forge_case_assignment` | Passed. The tests cover these routes and role-changing cases, not compromised administrator credentials. |
 

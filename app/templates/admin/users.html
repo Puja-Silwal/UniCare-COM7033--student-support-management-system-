@@ -25,6 +25,7 @@
       <select id="status-filter" name="status">
         <option value="">All statuses</option>
         <option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option>
+        <option value="pending" {% if filters.status == 'pending' %}selected{% endif %}>Pending staff/admin approval</option>
         <option value="disabled" {% if filters.status == 'disabled' %}selected{% endif %}>Disabled</option>
       </select>
     </div>
@@ -54,6 +55,7 @@
         <td>{{ user.full_name }}</td>
         <td>{{ user.username }}</td>
         <td>
+          {% if user.is_approved %}
           <form
             method="post"
             action="{{ url_for('admin.update_user_role', user_id=user.id) }}"
@@ -69,15 +71,28 @@
             </select>
             <button class="link-button" type="submit">Save role</button>
           </form>
+          {% else %}
+          {{ 'Staff' if user.role == 'staff' else 'Administrator' }} applicant
+          {% endif %}
         </td>
-        <td>{{ 'Active' if user.is_active else 'Disabled' }}</td>
+        <td>{{ 'Awaiting approval' if not user.is_approved else 'Active' if user.is_active else 'Disabled' }}</td>
         <td>
+          <a class="text-link" href="{{ url_for('admin.user_profile', user_id=user.id) }}">View / edit</a>
+          {% if not user.is_approved %}
           <form method="post" action="{{ url_for('admin.toggle_user', user_id=user.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="link-button" type="submit">
-              {{ 'Disable' if user.is_active else 'Enable' }}
-            </button>
+            <button class="link-button" type="submit">Approve {{ 'staff' if user.role == 'staff' else 'administrator' }}</button>
           </form>
+          <form method="post" action="{{ url_for('admin.reject_application', user_id=user.id) }}" onsubmit="return confirm('Reject this {{ 'staff' if user.role == 'staff' else 'administrator' }} application and remove the account?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="link-button" type="submit">Reject application</button>
+          </form>
+          {% else %}
+          <form method="post" action="{{ url_for('admin.toggle_user', user_id=user.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="link-button" type="submit">{{ 'Disable' if user.is_active else 'Enable' }}</button>
+          </form>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

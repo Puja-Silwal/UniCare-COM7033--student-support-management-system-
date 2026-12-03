@@ -1,7 +1,9 @@
+import hashlib
 import hmac
 import json
 import re
 import secrets
+import smtplib
 from datetime import datetime, timedelta, timezone
 
 from email_validator import EmailNotValidError, validate_email
@@ -18,14 +20,15 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required, login_user, logout_user
-from sqlalchemy import delete, update
+from sqlalchemy import delete, or_, update
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 import pyotp
 
 from app import db, limiter
 from app.audit import record_audit
-from app.models import MFARecoveryCode, SupportCase, User
+from app.mailer import send_email
+from app.models import MFARecoveryCode, PasswordResetToken, SupportCase, User
 
 auth_bp = Blueprint("auth", __name__)
 LOGIN_ROLES = {
@@ -36,6 +39,60 @@ LOGIN_ROLES = {
 MAX_FAILED_LOGINS = 5
 ACCOUNT_LOCKOUT = timedelta(minutes=15)
 MFA_RECOVERY_CODE_COUNT = 10
+PASSWORD_RESET_LIFETIME = timedelta(minutes=30)
+
+
+def _send_password_reset_email(recipient, reset_url):
+    send_email(
+        recipient,
+        "Reset your UniCare password",
+        "A password reset was requested for your UniCare account.\n\n"
+        f"Use this link within 30 minutes to choose a new password:\n{reset_url}\n\n"
+        "If you did not request this, you can ignore this email.",
+    )
+
+
+def send_password_reset_link(user):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    PasswordResetToken.query.filter(
+        PasswordResetToken.expires_at <= now
+    ).delete(synchronize_session=False)
+    PasswordResetToken.query.filter_by(user_id=user.id).delete(
+        synchronize_session=False
+    )
+    token = secrets.token_urlsafe(32)
+    reset_token = PasswordResetToken(
+        user_id=user.id,
+        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        created_at=now,
+        expires_at=now + PASSWORD_RESET_LIFETIME,
+    )
+    db.session.add(reset_token)
+    db.session.commit()
+
+    base_url = current_app.config["PASSWORD_RESET_BASE_URL"]
+    reset_url = f"{base_url}{url_for('auth.reset_password', token=token)}"
+    try:
+        _send_password_reset_email(user.email, reset_url)
+    except (OSError, RuntimeError, smtplib.SMTPException):
+        current_app.logger.exception("Password reset email delivery failed.")
+        db.session.delete(reset_token)
+        db.session.commit()
+        raise
+
+
+def _render_reset_password(token, invalid_token, status_code=200):
+    response = current_app.make_response(
+        render_template(
+            "auth/reset_password.html",
+            token=token,
+            invalid_token=invalid_token,
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.status_code = status_code
+    return response
 
 
 @auth_bp.before_app_request
@@ -124,20 +181,31 @@ def _replace_recovery_codes(user):
 @limiter.limit("3 per hour", methods=["POST"])
 def register():
     if current_user.is_authenticated:
+        if current_user.role == "administrator":
+            return redirect(url_for("admin.overview"))
         return redirect(url_for("cases.dashboard"))
 
+    selected_role = request.values.get("role", "student").strip().lower()
+    if selected_role not in ("student", "staff", "administrator"):
+        selected_role = "student"
+
     if request.method == "POST":
+        role = request.form.get("role", "student").strip().lower()
         username = request.form.get("username", "").strip().lower()
         first_name = request.form.get("first_name", "").strip()
         surname = request.form.get("surname", "").strip()
         phone_number = request.form.get("phone_number", "").strip() or None
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
-        student_id = request.form.get("student_id", "").strip().upper()
+        student_id = request.form.get("student_id", "").strip().upper() or None
         course = request.form.get("course", "").strip()
+        if role != "student":
+            student_id = None
         study_level = request.form.get("study_level", "").strip() or None
 
         errors = []
+        if role not in ("student", "staff", "administrator"):
+            errors.append("Choose Student, Staff applicant or Administrator applicant.")
         if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
             errors.append(
                 "Username must be 3 to 32 characters and use letters, numbers, dots, underscores or hyphens."
@@ -148,10 +216,13 @@ def register():
             errors.append("Enter your surname using no more than 100 characters.")
         if phone_number and len(phone_number) > 30:
             errors.append("Phone number must be 30 characters or fewer.")
-        if not student_id or len(student_id) > 20:
-            errors.append("Enter a student ID using no more than 20 characters.")
-        if not course or len(course) > 150:
-            errors.append("Enter your course using no more than 150 characters.")
+        if role == "student":
+            if not student_id or len(student_id) > 20:
+                errors.append("Enter a student ID using no more than 20 characters.")
+            if not course:
+                errors.append("Enter your course.")
+        if role == "student" and course and len(course) > 150:
+            errors.append("Course must be 150 characters or fewer.")
         if study_level and len(study_level) > 50:
             errors.append("Study level must be 50 characters or fewer.")
         if len(password) < 12 or len(password) > 128:
@@ -161,14 +232,10 @@ def register():
         except EmailNotValidError:
             errors.append("Enter a valid email address.")
 
-        if (
-            not errors
-            and User.query.filter(
-                (User.username == username)
-                | (User.email == email)
-                | (User.student_id == student_id)
-            ).first()
-        ):
+        duplicate_conditions = [User.username == username, User.email == email]
+        if student_id:
+            duplicate_conditions.append(User.student_id == student_id)
+        if not errors and User.query.filter(or_(*duplicate_conditions)).first():
             errors.append(
                 "That username, email address or student ID is already registered."
             )
@@ -183,16 +250,23 @@ def register():
                 surname=surname,
                 phone_number=phone_number,
                 email=email,
-                role="student",
-                student_id=student_id,
-                course=course,
-                study_level=study_level,
+                role=role,
+                student_id=student_id if role == "student" else None,
+                course=(course or None) if role == "student" else None,
+                study_level=study_level if role == "student" else None,
+                is_active=role == "student",
+                is_approved=role == "student",
             )
             user.set_password(password)
             db.session.add(user)
             try:
                 db.session.flush()
-                record_audit(user.id, "STUDENT_REGISTERED", "User", user.id)
+                action = {
+                    "student": "STUDENT_REGISTERED",
+                    "staff": "STAFF_REGISTRATION_PENDING",
+                    "administrator": "ADMIN_APPLICATION_PENDING",
+                }[role]
+                record_audit(user.id, action, "User", user.id)
                 db.session.commit()
             except IntegrityError:
                 db.session.rollback()
@@ -201,16 +275,33 @@ def register():
                     "danger",
                 )
             else:
-                flash("Your student account is ready. Please sign in.", "success")
-                return redirect(url_for("auth.login"))
+                if role == "student":
+                    flash("Your student account is ready. Please sign in.", "success")
+                else:
+                    applicant_role = (
+                        "staff" if role == "staff" else "administrator"
+                    )
+                    flash(
+                        f"Your {applicant_role} application has been received. You can "
+                        "sign in after an administrator approves your account.",
+                        "info",
+                    )
+                login_url = (
+                    url_for("auth.login", role=role)
+                    if role in ("staff", "administrator")
+                    else url_for("auth.login")
+                )
+                return redirect(login_url)
 
-    return render_template("auth/register.html")
+    return render_template("auth/register.html", selected_role=selected_role)
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
 @limiter.limit("5 per minute", methods=["POST"])
 def login():
     if current_user.is_authenticated:
+        if current_user.role == "administrator":
+            return redirect(url_for("admin.overview"))
         return redirect(url_for("cases.dashboard"))
     selected_role = request.values.get("role", "").strip().lower()
     if selected_role not in LOGIN_ROLES:
@@ -219,22 +310,33 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         mfa_code = request.form.get("mfa_code", "").strip()
-        user = User.query.filter_by(username=username, is_active=True).first()
+        user = User.query.filter_by(username=username).first()
+        account_ready = bool(user and user.is_active and user.is_approved)
+        password_matches = bool(user and user.check_password(password))
+        role_matches = bool(not selected_role or user and user.role == selected_role)
         now = datetime.now(timezone.utc)
         locked = bool(
-            user
+            account_ready
             and user.locked_until
             and user.locked_until.replace(tzinfo=timezone.utc) > now
         )
-        if user and user.locked_until and not locked:
+        if account_ready and user.locked_until and not locked:
             user.locked_until = None
             user.failed_login_attempts = 0
 
         valid_credentials = bool(
             not locked
+            and account_ready
+            and password_matches
+            and role_matches
+        )
+        pending_approval = bool(
+            not locked
             and user
-            and user.check_password(password)
-            and (not selected_role or user.role == selected_role)
+            and not user.is_approved
+            and user.role in ("staff", "administrator")
+            and password_matches
+            and role_matches
         )
         recovery_used = False
         if valid_credentials and user.mfa_enabled:
@@ -243,8 +345,21 @@ def login():
                 if not recovery_used:
                     valid_credentials = False
 
-        if locked or not valid_credentials:
-            if user and not locked:
+        if pending_approval:
+            record_audit(
+                None,
+                "LOGIN_BLOCKED_PENDING_APPROVAL",
+                "User",
+                user.id,
+            )
+            db.session.commit()
+            flash(
+                "Your account is awaiting administrator approval. "
+                "You cannot sign in until an existing administrator approves it.",
+                "info",
+            )
+        elif locked or not valid_credentials:
+            if account_ready and not locked:
                 user.failed_login_attempts += 1
                 if user.failed_login_attempts >= MAX_FAILED_LOGINS:
                     user.locked_until = now + ACCOUNT_LOCKOUT
@@ -273,12 +388,87 @@ def login():
             flash("Welcome to UniCare.", "success")
             if current_app.config.get("MFA_REQUIRED") and not user.mfa_enabled:
                 return redirect(url_for("auth.account"))
+            if user.role == "administrator":
+                return redirect(url_for("admin.overview"))
             return redirect(url_for("cases.dashboard"))
     return render_template(
         "auth/login.html",
         selected_role=selected_role,
         role_label=LOGIN_ROLES.get(selected_role),
     )
+
+
+@auth_bp.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def request_password_reset():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        user = (
+            User.query.filter_by(email=email, is_active=True).first()
+            if len(email) <= 254
+            else None
+        )
+        if user:
+            try:
+                send_password_reset_link(user)
+            except (OSError, RuntimeError, smtplib.SMTPException):
+                pass
+
+        flash(
+            "If an active account uses that email address and email delivery is "
+            "configured, a reset link will arrive shortly.",
+            "info",
+        )
+        return redirect(url_for("auth.request_password_reset"))
+
+    return render_template("auth/forgot_password.html")
+
+
+@auth_bp.route("/reset-password/<token>", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def reset_password(token):
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    reset_token = PasswordResetToken.query.filter(
+        PasswordResetToken.token_hash == token_hash,
+        PasswordResetToken.expires_at > now,
+    ).first()
+    if not reset_token or not reset_token.user.is_active:
+        return _render_reset_password(None, invalid_token=True, status_code=400)
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirmation = request.form.get("confirm_password", "")
+        if len(password) < 12 or len(password) > 128:
+            flash("Password must be between 12 and 128 characters.", "danger")
+        elif password != confirmation:
+            flash("Password and confirmation do not match.", "danger")
+        else:
+            result = db.session.execute(
+                delete(PasswordResetToken).where(
+                    PasswordResetToken.id == reset_token.id,
+                    PasswordResetToken.token_hash == token_hash,
+                    PasswordResetToken.expires_at > now,
+                )
+            )
+            if result.rowcount != 1:
+                db.session.rollback()
+                return _render_reset_password(None, invalid_token=True, status_code=400)
+
+            user = reset_token.user
+            user.set_password(password)
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            user.session_version += 1
+            PasswordResetToken.query.filter_by(user_id=user.id).delete(
+                synchronize_session=False
+            )
+            record_audit(user.id, "PASSWORD_RESET", "User", user.id)
+            db.session.commit()
+            flash("Your password has been reset. Please sign in.", "success")
+            return redirect(url_for("auth.login"))
+
+    return _render_reset_password(token, invalid_token=False)
 
 
 @auth_bp.route("/logout", methods=["POST"])

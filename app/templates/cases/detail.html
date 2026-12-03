@@ -16,6 +16,20 @@
     <h2>Request details</h2>
     <p class="description">{{ case.description }}</p>
   </section>
+  {% if current_user.role in ('staff', 'administrator') and case.admin_review_reason %}
+  <section class="admin-review-notice" aria-labelledby="admin-review-heading">
+    <div>
+      <h2 id="admin-review-heading">{{ 'Administrator review requested' if case.admin_review_requested else 'Previous administrator review request' }}</h2>
+      <p>{{ case.admin_review_reason }}</p>
+    </div>
+    {% if current_user.role == 'administrator' and case.admin_review_requested %}
+    <form method="post" action="{{ url_for('cases.resolve_admin_review', case_id=case.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="button primary">Mark review complete</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
   {% if current_user.role == 'student' and case.status == 'New' and case.assigned_to_id is none %}
   <section class="panel">
     <h2>Request actions</h2>
@@ -64,6 +78,25 @@
       <textarea id="internal_notes" name="internal_notes" rows="4" maxlength="5000"></textarea>
       <button type="submit" class="button primary">Save changes</button>
     </form>
+    {% if current_user.role == 'staff' and case.assigned_to_id == current_user.id and case.status not in ('Closed', 'Withdrawn') %}
+    <div class="staff-case-actions">
+      {% if not case.admin_review_requested %}
+      <form method="post" action="{{ url_for('cases.escalate_case', case_id=case.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="escalation-reason">Request administrator review</label>
+        <p class="field-help">Use for staff complaints, privacy or access concerns, cross-service cases, or decisions outside staff authority.</p>
+        <textarea id="escalation-reason" name="reason" rows="3" minlength="10" maxlength="1000" required></textarea>
+        <button type="submit" class="button secondary">Escalate to admin</button>
+      </form>
+      {% endif %}
+      {% if not case.admin_review_requested %}
+      <form method="post" action="{{ url_for('cases.return_case_to_queue', case_id=case.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="button secondary">Return to team queue</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if case_notes %}
     <div class="staff-records">
       <h3>Internal note history</h3>

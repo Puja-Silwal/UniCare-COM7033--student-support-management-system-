@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Departments - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">System administration</p>
+    <h1>Departments</h1>
+    <p class="field-help">Organise support staff and define which case categories they can claim from the shared queue.</p>
+  </div>
+</div>
+
+<section class="panel form-panel" aria-labelledby="create-department-heading">
+  <h2 id="create-department-heading">Create department</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="name">Department name</label>
+    <input id="name" name="name" maxlength="100" required>
+    <label for="description">Description</label>
+    <textarea id="description" name="description" maxlength="500" rows="3"></textarea>
+    <button class="button primary" type="submit">Create department</button>
+  </form>
+</section>
+
+<section class="admin-recent-section" aria-labelledby="department-list-heading">
+  <div class="admin-section-heading"><h2 id="department-list-heading">Configured departments</h2></div>
+  {% if departments %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Department</th><th>Status</th><th>Staff</th><th>Supported categories</th><th></th></tr></thead>
+      <tbody>
+        {% for department in departments %}
+        <tr>
+          <td><strong>{{ department.name }}</strong><br><span class="field-help">{{ department.description or 'No description' }}</span></td>
+          <td>{{ 'Active' if department.is_active else 'Inactive' }}</td>
+          <td>{{ department.staff|selectattr('is_active')|selectattr('is_approved')|list|length }}</td>
+          <td>{% for item in department.categories %}{{ item.category }}{% if not loop.last %}, {% endif %}{% else %}None{% endfor %}</td>
+          <td><a class="text-link" href="{{ url_for('admin.edit_department', department_id=department.id) }}">Manage</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <section class="empty-state"><h3>No departments configured</h3><p>Create a department, then assign its staff and supported case categories.</p></section>
+  {% endif %}
+</section>
+{% endblock %}

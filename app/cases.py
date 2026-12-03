@@ -2,11 +2,12 @@ from datetime import date, datetime, time
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from app import db
 from app.audit import record_audit
 from app.decorators import role_required
+from app.notifications import active_administrators, send_case_notification
 from app.models import (
     CaseAssignment,
     CaseHistory,
@@ -43,16 +44,47 @@ def record_case_history(case_id, actor_id, previous_status, new_status, descript
     )
 
 
+def _staff_department_categories(user):
+    if user.department_id is None:
+        return None
+    department = user.department
+    if department is None or not department.is_active:
+        return set()
+    return {item.category for item in department.categories}
+
+
+def _notify_case_parties(event, case, recipients):
+    if not send_case_notification(event, case.id, recipients):
+        flash(
+            "The case update was saved, but one or more notification emails could "
+            "not be sent. Check the email delivery settings.",
+            "warning",
+        )
+
+
 @cases_bp.route("/dashboard")
 @login_required
 def dashboard():
     if current_user.role == "student":
         query = SupportCase.query.filter_by(student_id=current_user.id)
     elif current_user.role == "staff":
+        staff_access = SupportCase.assigned_to_id == current_user.id
+        department_categories = _staff_department_categories(current_user)
+        if department_categories is not None:
+            staff_access = or_(
+                staff_access,
+                and_(
+                    SupportCase.assigned_to_id.is_(None),
+                    SupportCase.category.in_(sorted(department_categories)),
+                ),
+            )
+        else:
+            staff_access = or_(
+                staff_access, SupportCase.assigned_to_id.is_(None)
+            )
         query = SupportCase.query.filter(
             SupportCase.status != "Withdrawn",
-            (SupportCase.assigned_to_id == current_user.id)
-            | (SupportCase.assigned_to_id.is_(None)),
+            staff_access,
         )
     else:
         query = SupportCase.query
@@ -176,6 +208,11 @@ def new_case():
             )
             db.session.commit()
             flash("Your support request has been submitted.", "success")
+            _notify_case_parties(
+                "new_case",
+                case,
+                [current_user, *active_administrators()],
+            )
             return redirect(url_for("cases.view_case", case_id=case.id))
     return render_template(
         "cases/form.html",
@@ -289,6 +326,13 @@ def view_case(case_id):
         current_user.id,
     ):
         abort(403)
+    if current_user.role == "staff" and case.assigned_to_id is None:
+        department_categories = _staff_department_categories(current_user)
+        if (
+            department_categories is not None
+            and case.category not in department_categories
+        ):
+            abort(403)
     if current_user.role == "staff" and case.status == "Withdrawn":
         abort(403)
     record_audit(
@@ -366,6 +410,12 @@ def claim_case(case_id):
         return redirect(url_for("cases.view_case", case_id=case_id))
     if case.assigned_to_id is not None:
         abort(403)
+    department_categories = _staff_department_categories(current_user)
+    if (
+        department_categories is not None
+        and case.category not in department_categories
+    ):
+        abort(403)
 
     result = db.session.execute(
         db.update(SupportCase)
@@ -398,7 +448,138 @@ def claim_case(case_id):
     )
     db.session.commit()
     flash("Case assigned to you.", "success")
+    _notify_case_parties(
+        "assignment",
+        case,
+        [case.student, current_user],
+    )
     return redirect(url_for("cases.view_case", case_id=case_id))
+
+
+@cases_bp.route("/cases/<int:case_id>/return-to-queue", methods=["POST"])
+@role_required("staff")
+def return_case_to_queue(case_id):
+    case = db.session.get(SupportCase, case_id)
+    if not case:
+        abort(404)
+    if case.assigned_to_id != current_user.id:
+        abort(403)
+    if case.status in ("Closed", "Withdrawn") or case.admin_review_requested:
+        flash("This case cannot be returned to the queue in its current state.", "warning")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+
+    previous_status = case.status
+    case.assigned_to_id = None
+    db.session.add(
+        CaseAssignment(
+            case_id=case.id,
+            staff_id=current_user.id,
+            assigned_by_id=current_user.id,
+            action="unassigned",
+        )
+    )
+    record_case_history(
+        case.id,
+        current_user.id,
+        previous_status,
+        previous_status,
+        "Case returned to the support team queue",
+    )
+    record_audit(
+        current_user.id,
+        "CASE_RETURNED_TO_QUEUE",
+        "SupportCase",
+        case.id,
+    )
+    db.session.commit()
+    flash("Case returned to the support team queue.", "success")
+    _notify_case_parties(
+        "assignment",
+        case,
+        [case.student, *active_administrators()],
+    )
+    return redirect(url_for("cases.dashboard"))
+
+
+@cases_bp.route("/cases/<int:case_id>/escalate", methods=["POST"])
+@role_required("staff")
+def escalate_case(case_id):
+    case = db.session.get(SupportCase, case_id)
+    if not case:
+        abort(404)
+    if case.assigned_to_id != current_user.id:
+        abort(403)
+    if case.status in ("Closed", "Withdrawn"):
+        abort(403)
+    if case.admin_review_requested:
+        flash("This case is already awaiting administrator review.", "info")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+
+    reason = request.form.get("reason", "").strip()
+    if len(reason) < 10 or len(reason) > 1000:
+        flash("Explain the review request using 10 to 1,000 characters.", "danger")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+
+    case.admin_review_requested = True
+    case.admin_review_reason = reason
+    record_case_history(
+        case.id,
+        current_user.id,
+        case.status,
+        case.status,
+        "Administrator review requested by support staff",
+    )
+    record_audit(
+        current_user.id,
+        "CASE_ESCALATED_TO_ADMIN",
+        "SupportCase",
+        case.id,
+        "Administrator review requested",
+    )
+    db.session.commit()
+    flash("Administrator review requested.", "success")
+    _notify_case_parties(
+        "admin_review_requested",
+        case,
+        active_administrators(),
+    )
+    return redirect(url_for("cases.view_case", case_id=case.id))
+
+
+@cases_bp.route("/cases/<int:case_id>/admin-review/resolve", methods=["POST"])
+@role_required("administrator")
+def resolve_admin_review(case_id):
+    case = db.session.get(SupportCase, case_id)
+    if not case:
+        abort(404)
+    if not case.admin_review_requested:
+        flash("This case is not awaiting administrator review.", "warning")
+        return redirect(url_for("cases.view_case", case_id=case.id))
+
+    previous_status = case.status
+    case.admin_review_requested = False
+    record_case_history(
+        case.id,
+        current_user.id,
+        previous_status,
+        previous_status,
+        "Administrator review completed",
+    )
+    record_audit(
+        current_user.id,
+        "CASE_ADMIN_REVIEW_COMPLETED",
+        "SupportCase",
+        case.id,
+    )
+    db.session.commit()
+    flash("Administrator review marked as complete.", "success")
+    if case.assigned_to:
+        _notify_case_parties(
+            "admin_review_resolved",
+            case,
+            [case.assigned_to],
+        )
+    return redirect(url_for("cases.view_case", case_id=case.id))
 
 
 @cases_bp.route("/cases/<int:case_id>/messages", methods=["POST"])
@@ -443,6 +624,17 @@ def send_message(case_id):
     )
     db.session.commit()
     flash("Your message has been sent.", "success")
+    if current_user.role == "student":
+        recipients = (
+            [case.assigned_to]
+            if case.assigned_to
+            else active_administrators()
+        )
+    else:
+        recipients = [case.student]
+        if current_user.role == "administrator" and case.assigned_to:
+            recipients.append(case.assigned_to)
+    _notify_case_parties("message", case, recipients)
     return redirect(url_for("cases.view_case", case_id=case.id))
 
 
@@ -575,6 +767,28 @@ def update_case(case_id):
     )
     db.session.commit()
     flash("Case updated successfully.", "success")
+    notifications_sent = True
+    if previous_status != status:
+        notifications_sent = (
+            send_case_notification("status", case.id, [case.student])
+            and notifications_sent
+        )
+    if previous_assignee_id != case.assigned_to_id:
+        recipients = [case.student]
+        if previous_assignee_id:
+            previous_assignee = db.session.get(User, previous_assignee_id)
+            if previous_assignee:
+                recipients.append(previous_assignee)
+        if case.assigned_to:
+            recipients.append(case.assigned_to)
+        if not send_case_notification("assignment", case.id, recipients):
+            notifications_sent = False
+    if not notifications_sent:
+        flash(
+            "The case update was saved, but one or more notification emails could "
+            "not be sent. Check the email delivery settings.",
+            "warning",
+        )
     return redirect(url_for("cases.view_case", case_id=case_id))
 
 
@@ -592,4 +806,5 @@ def archive_case(case_id):
     )
     db.session.commit()
     flash("Case archived by closing it.", "success")
+    _notify_case_parties("status", case, [case.student])
     return redirect(url_for("cases.dashboard"))

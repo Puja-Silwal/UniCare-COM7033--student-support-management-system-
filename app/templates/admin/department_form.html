@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Manage {{ department.name }} - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">Department management</p>
+    <h1>{{ department.name }}</h1>
+  </div>
+  <a class="button secondary" href="{{ url_for('admin.departments') }}">Back to departments</a>
+</div>
+
+<section class="panel form-panel">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="name">Department name</label>
+    <input id="name" name="name" value="{{ request.form.get('name', department.name) }}" maxlength="100" required>
+    <label for="description">Description</label>
+    <textarea id="description" name="description" maxlength="500" rows="3">{{ request.form.get('description', department.description) }}</textarea>
+    <label class="checkbox-row">
+      <input type="checkbox" name="is_active" value="yes" {% if request.method == 'POST' and request.form.get('is_active') == 'yes' or request.method == 'GET' and department.is_active %}checked{% endif %}>
+      <span>Department is active</span>
+    </label>
+
+    <fieldset class="panel">
+      <legend>Supported case categories</legend>
+      <p class="field-help">Assigned staff can claim unassigned cases only in the selected categories. Already assigned cases remain visible to their assignee.</p>
+      <div class="department-checkbox-grid">
+        {% for category in categories %}
+        <label class="checkbox-row">
+          <input type="checkbox" name="categories" value="{{ category }}" {% if category in selected_categories %}checked{% endif %}>
+          <span>{{ category }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="panel">
+      <legend>Active, approved staff</legend>
+      <p class="field-help">Selecting a staff member here moves them from any other department.</p>
+      {% if staff %}
+      <div class="department-staff-list">
+        {% for member in staff %}
+        <label class="checkbox-row">
+          <input type="checkbox" name="staff_ids" value="{{ member.id }}" {% if member.id in selected_staff %}checked{% endif %}>
+          <span>{{ member.full_name }} <small>{{ member.username }}{% if member.department_id and member.department_id != department.id %} · currently in another department{% endif %}</small></span>
+        </label>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="field-help">There are no active, approved staff accounts to assign.</p>
+      {% endif %}
+    </fieldset>
+
+    <button class="button primary" type="submit">Save department</button>
+  </form>
+</section>
+{% endblock %}

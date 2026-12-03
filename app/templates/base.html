@@ -10,19 +10,27 @@
 <body{% if request.endpoint == 'main.index' %} class="landing-page"{% endif %}>
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
-    <a class="brand" href="{{ url_for('cases.dashboard') if current_user.is_authenticated else url_for('main.index') }}">
-      <img class="brand-logo" src="{{ url_for('static', filename='images/LLU-logo.jpeg') }}" alt="Leeds Trinity University">
-      <span class="brand-name">Leeds Trinity University <small>UniCare</small></span>
+    <a class="brand" href="{% if current_user.is_authenticated and current_user.role == 'administrator' %}{{ url_for('admin.overview') }}{% elif current_user.is_authenticated %}{{ url_for('cases.dashboard') }}{% else %}{{ url_for('main.index') }}{% endif %}">
+      <img class="brand-logo" src="{{ url_for('static', filename='images/bigipu-logo.jpg') }}" alt="BIGIPU University logo">
+      <span class="brand-name">BIGIPU University <small>UniCare</small></span>
     </a>
     {% if current_user.is_authenticated %}
     <nav aria-label="Main navigation">
+      {% if current_user.role == 'administrator' %}
+      <a href="{{ url_for('admin.overview') }}">Overview</a>
+      <a href="{{ url_for('cases.dashboard') }}">Cases</a>
+      {% else %}
       <a href="{{ url_for('cases.dashboard') }}">Dashboard</a>
+      {% endif %}
       <a href="{{ url_for('auth.account') }}">Account</a>
       {% if current_user.role == 'student' %}
       <a href="{{ url_for('cases.new_case') }}">New request</a>
       {% endif %}
       {% if current_user.role == 'administrator' %}
       <a href="{{ url_for('admin.users') }}">Users</a>
+      <a href="{{ url_for('admin.reports') }}">Reports</a>
+      <a href="{{ url_for('admin.departments') }}">Departments</a>
+      <a href="{{ url_for('admin.system_status') }}">System status</a>
       <a href="{{ url_for('admin.audit') }}">Audit log</a>
       {% endif %}
       <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
@@ -42,6 +50,6 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
-  <footer><span>Leeds Trinity University Student Support Service</span><span>Secure case management</span></footer>
+  <footer><span>BIGIPU University Student Support Service</span><span>Secure case management</span></footer>
 </body>
 </html>

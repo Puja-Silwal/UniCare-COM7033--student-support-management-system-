@@ -10,6 +10,16 @@
   <a class="button primary" href="{{ url_for('cases.new_case') }}">New request</a>
   {% endif %}
 </div>
+{% if current_user.role == 'staff' %}
+<section class="staff-workflow-guide" aria-labelledby="staff-workflow-heading">
+  <div>
+    <h2 id="staff-workflow-heading">Staff case workflow</h2>
+    <p>Review requests by category, claim an unassigned case before working on it, then update its status and priority, message the student, and record private internal notes.</p>
+    <p>Handle routine Academic, Financial, Wellbeing, Disability, Accommodation and Other requests. Escalate staff complaints, privacy or access concerns, cross-service cases, or issues outside your authority for administrator review.</p>
+    <p class="field-help">For an immediate safety concern, follow the university's urgent safeguarding or emergency procedure rather than relying on this case queue.</p>
+  </div>
+</section>
+{% endif %}
 <section class="dashboard-summary" aria-label="Case summary">
   <article class="summary-card summary-total">
     <span class="summary-label">Total cases</span>

@@ -1,5 +1,25 @@
 document.documentElement.classList.add("js");
 
+const accountRole = document.querySelector("[data-account-role]");
+if (accountRole instanceof HTMLSelectElement) {
+  const studentFields = document.querySelectorAll("[data-student-required]");
+  const studentDetails = document.querySelector("[data-student-details]");
+  const updateStudentRequirements = () => {
+    if (studentDetails instanceof HTMLElement) {
+      studentDetails.hidden = accountRole.value !== "student";
+    }
+
+    studentFields.forEach((field) => {
+      if (field instanceof HTMLInputElement) {
+        field.required = accountRole.value === "student";
+      }
+    });
+  };
+
+  accountRole.addEventListener("change", updateStudentRequirements);
+  updateStudentRequirements();
+}
+
 document.querySelectorAll("[data-password-toggle]").forEach((button) => {
   const input = document.getElementById(button.getAttribute("aria-controls"));
   if (!(input instanceof HTMLInputElement)) {

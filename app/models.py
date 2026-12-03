@@ -1,12 +1,53 @@
 from datetime import datetime, timezone
 
 from flask_login import UserMixin
-from sqlalchemy import CheckConstraint, Index, func
+from sqlalchemy import CheckConstraint, Index, UniqueConstraint, func
 from sqlalchemy.ext.hybrid import hybrid_property
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import db
 from app.crypto import EncryptedText
+
+
+class SupportDepartment(db.Model):
+    __tablename__ = "support_departments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False, unique=True)
+    description = db.Column(db.String(500), nullable=False, default="")
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    staff = db.relationship("User", back_populates="department")
+    categories = db.relationship(
+        "DepartmentCategory",
+        back_populates="department",
+        cascade="all, delete-orphan",
+        order_by="DepartmentCategory.category",
+    )
+
+
+class DepartmentCategory(db.Model):
+    __tablename__ = "department_categories"
+    __table_args__ = (
+        UniqueConstraint(
+            "department_id", "category", name="uq_department_category"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    department_id = db.Column(
+        db.Integer,
+        db.ForeignKey("support_departments.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    category = db.Column(db.String(30), nullable=False)
+
+    department = db.relationship("SupportDepartment", back_populates="categories")
 
 
 class User(UserMixin, db.Model):
@@ -21,7 +62,14 @@ class User(UserMixin, db.Model):
     student_id = db.Column(db.String(20), unique=True, nullable=True)
     course = db.Column(db.String(150), nullable=True)
     study_level = db.Column(db.String(50), nullable=True)
+    department_id = db.Column(
+        db.Integer,
+        db.ForeignKey("support_departments.id"),
+        nullable=True,
+        index=True,
+    )
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    is_approved = db.Column(db.Boolean, nullable=False, default=True)
     failed_login_attempts = db.Column(db.Integer, nullable=False, default=0)
     locked_until = db.Column(db.DateTime, nullable=True)
     session_version = db.Column(db.Integer, nullable=False, default=0)
@@ -33,6 +81,7 @@ class User(UserMixin, db.Model):
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
     )
+    department = db.relationship("SupportDepartment", back_populates="staff")
 
     @hybrid_property
     def full_name(self):
@@ -55,6 +104,21 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+
+class PasswordResetToken(db.Model):
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (Index("ix_password_reset_tokens_user", "user_id"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+
+    user = db.relationship("User")
 
 
 class MFARecoveryCode(db.Model):
@@ -90,6 +154,8 @@ class SupportCase(db.Model):
     status = db.Column(db.String(30), nullable=False, default="New")
     assigned_to_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     priority = db.Column(db.String(20), nullable=False, default="Normal")
+    admin_review_requested = db.Column(db.Boolean, nullable=False, default=False)
+    admin_review_reason = db.Column(EncryptedText(), nullable=True)
     consent_to_share = db.Column(db.Boolean, nullable=False, default=False)
     submission_date = db.Column(
         db.DateTime,

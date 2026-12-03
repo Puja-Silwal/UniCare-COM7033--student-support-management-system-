@@ -1,5 +1,6 @@
 import os
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from flask import Flask, session
 from flask_limiter import Limiter
@@ -40,6 +41,15 @@ def create_app(test_config=None):
         RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
         RATELIMIT_HEADERS_ENABLED=True,
         MAX_CONTENT_LENGTH=1024 * 1024,
+        MAIL_SERVER=os.environ.get("MAIL_SERVER"),
+        MAIL_PORT=int(os.environ.get("MAIL_PORT", "587")),
+        MAIL_USERNAME=os.environ.get("MAIL_USERNAME"),
+        MAIL_PASSWORD=os.environ.get("MAIL_PASSWORD"),
+        MAIL_USE_TLS=os.environ.get("MAIL_USE_TLS", "true").lower() == "true",
+        MAIL_DEFAULT_SENDER=os.environ.get("MAIL_DEFAULT_SENDER"),
+        PASSWORD_RESET_BASE_URL=os.environ.get(
+            "PASSWORD_RESET_BASE_URL", "http://127.0.0.1:5000"
+        ).rstrip("/"),
     )
     if test_config:
         app.config.update(test_config)
@@ -62,6 +72,27 @@ def create_app(test_config=None):
         )
     if os.environ.get("FLASK_ENV") == "production":
         app.config["SESSION_COOKIE_SECURE"] = True
+        reset_base_url = app.config.get("PASSWORD_RESET_BASE_URL", "")
+        parsed_reset_base_url = urlsplit(reset_base_url)
+        if (
+            parsed_reset_base_url.scheme != "https"
+            or not parsed_reset_base_url.netloc
+            or parsed_reset_base_url.username
+            or parsed_reset_base_url.password
+        ):
+            raise RuntimeError(
+                "Configure PASSWORD_RESET_BASE_URL with the public HTTPS address."
+            )
+        if not app.config.get("MAIL_USE_TLS"):
+            raise RuntimeError("Enable MAIL_USE_TLS for password reset email.")
+        if not app.config.get("MAIL_SERVER") or not app.config.get(
+            "MAIL_DEFAULT_SENDER"
+        ):
+            raise RuntimeError("Configure SMTP email delivery for password resets.")
+        if bool(app.config.get("MAIL_USERNAME")) != bool(
+            app.config.get("MAIL_PASSWORD")
+        ):
+            raise RuntimeError("Configure both MAIL_USERNAME and MAIL_PASSWORD.")
 
     os.makedirs(app.instance_path, exist_ok=True)
     db.init_app(app)
@@ -76,7 +107,12 @@ def create_app(test_config=None):
     @login_manager.user_loader
     def load_user(user_id):
         user = db.session.get(User, int(user_id))
-        if user and session.get("_session_version") == user.session_version:
+        if (
+            user
+            and user.is_active
+            and user.is_approved
+            and session.get("_session_version") == user.session_version
+        ):
             return user
         return None
 

@@ -1,9 +1,46 @@
+import hashlib
 import re
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
 
+from app import db
+from app.models import PasswordResetToken, User
+
 pytestmark = pytest.mark.e2e
+
+
+def test_password_reset_back_links(browser, live_server, live_app):
+    token = "e2e-password-reset-navigation"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with live_app.app_context():
+        student = User.query.filter_by(username="e2e-student").one()
+        db.session.add(
+            PasswordResetToken(
+                user_id=student.id,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                created_at=now,
+                expires_at=now + timedelta(minutes=30),
+            )
+        )
+        db.session.commit()
+
+    context = browser.new_context()
+    page = context.new_page()
+    page.goto(f"{live_server}/forgot-password")
+    page.get_by_role("link", name="Back to sign in").click()
+    page.wait_for_url(f"{live_server}/login")
+
+    page.goto(f"{live_server}/reset-password/{token}")
+    page.get_by_role("link", name="Back to sign in").click()
+    page.wait_for_url(f"{live_server}/login")
+
+    response = page.goto(f"{live_server}/reset-password/invalid-token")
+    assert response is not None and response.status == 400
+    page.get_by_role("link", name="Back to sign in").click()
+    page.wait_for_url(f"{live_server}/login")
+    context.close()
 
 
 def _sign_in(page, base_url, role, username, password):
@@ -17,7 +54,10 @@ def _sign_in(page, base_url, role, username, password):
     page.get_by_role("button", name="Hide password").click()
     assert password_field.get_attribute("type") == "password"
     page.get_by_role("button", name="Sign in").click()
-    page.wait_for_url("**/dashboard")
+    if role == "administrator":
+        page.wait_for_url("**/admin/")
+    else:
+        page.wait_for_url("**/dashboard")
 
 
 def test_student_staff_admin_case_journey(browser, live_server):
@@ -86,6 +126,9 @@ def test_student_staff_admin_case_journey(browser, live_server):
         "e2e-admin",
         "E2eAdminPass123!",
     )
+    assert "Administrator workflow" in admin_page.locator("body").inner_text()
+    assert "Manage accounts and roles" in admin_page.locator("body").inner_text()
+    assert "Protect accountability" in admin_page.locator("body").inner_text()
     admin_page.goto(f"{live_server}/admin/audit")
     audit_text = admin_page.locator("body").inner_text()
     assert "CASE_CREATED" in audit_text
@@ -133,4 +176,75 @@ def test_student_registration_and_role_boundary(browser, live_server):
     assert "My support requests" in page.locator("body").inner_text()
     response = page.goto(f"{live_server}/admin/users")
     assert response is not None and response.status == 403
+    page.goto(f"{live_server}/dashboard")
+
+    page.get_by_role("button", name="Logout").click()
+    page.goto(f"{live_server}/register?role=staff")
+    page.locator("#role").select_option("staff")
+    assert not page.locator("#student_id").evaluate("(field) => field.required")
+    assert not page.locator("#course").evaluate("(field) => field.required")
+    page.locator("#first_name").fill("Pending")
+    page.locator("#surname").fill("Staff")
+    page.locator("#email").fill("pending-staff@example.com")
+    page.locator("#username").fill("e2e-pending-staff")
+    page.locator("#password").fill("PendingStaffPass123!")
+    page.get_by_role("button", name="Create account").click()
+    page.wait_for_url(f"{live_server}/login?role=staff")
+    assert "application has been received" in page.locator("body").inner_text()
+    page.locator("#username").fill("e2e-pending-staff")
+    page.locator("#password").fill("PendingStaffPass123!")
+    page.get_by_role("button", name="Sign in").click()
+    assert "Your account is awaiting administrator approval." in (
+        page.locator("body").inner_text()
+    )
+    context.close()
+
+
+def test_admin_application_requires_existing_admin_approval(browser, live_server):
+    context = browser.new_context()
+    page = context.new_page()
+    username = "e2e-admin-applicant"
+    password = "E2eAdminApplicantPass123!"
+
+    page.goto(f"{live_server}/login?role=administrator")
+    page.get_by_role("link", name="Apply for an administrator account").click()
+    page.wait_for_url(f"{live_server}/register?role=administrator")
+    assert page.locator("#role").input_value() == "administrator"
+    assert page.locator("[data-student-details]").evaluate(
+        "(group) => group.hidden"
+    )
+
+    page.locator("#first_name").fill("Pending")
+    page.locator("#surname").fill("Administrator")
+    page.locator("#email").fill(f"{username}@example.com")
+    page.locator("#username").fill(username)
+    page.locator("#password").fill(password)
+    page.get_by_role("button", name="Submit administrator application").click()
+    page.wait_for_url(f"{live_server}/login?role=administrator")
+    assert "application has been received" in page.locator("body").inner_text().lower()
+
+    page.locator("#username").fill(username)
+    page.locator("#password").fill(password)
+    page.get_by_role("button", name="Sign in").click()
+    assert "Your account is awaiting administrator approval." in (
+        page.locator("body").inner_text()
+    )
+
+    _sign_in(
+        page,
+        live_server,
+        "administrator",
+        "e2e-admin",
+        "E2eAdminPass123!",
+    )
+    page.goto(f"{live_server}/admin/users?status=pending&role=administrator")
+    assert username in page.locator("body").inner_text()
+    page.get_by_role("button", name="Approve administrator").click()
+    assert "Administrator application approved and activated." in (
+        page.locator("body").inner_text()
+    )
+
+    page.get_by_role("button", name="Logout").click()
+    _sign_in(page, live_server, "administrator", username, password)
+    assert "Administrator workflow" in page.locator("body").inner_text()
     context.close()
