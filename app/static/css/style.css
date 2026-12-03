@@ -310,6 +310,16 @@ tbody tr:hover { background: #f8fafb; }
   .home-faq { padding: 22px 16px; }
   .auth-card { width: calc(100% - 28px); padding: 26px 22px; margin: 28px auto; }
   .admin-review-notice { align-items: flex-start; flex-direction: column; }
+  .admin-account-counts {
+    flex-wrap: wrap;
+    gap: 14px 20px;
+  }
+  .admin-account-counts p {
+    min-width: 0;
+  }
+  .page-heading {
+    flex-wrap: wrap;
+  }
 }
 
 .admin-signin-card { max-width: 610px; width: 610px; }

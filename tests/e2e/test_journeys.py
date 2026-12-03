@@ -248,3 +248,24 @@ def test_admin_application_requires_existing_admin_approval(browser, live_server
     _sign_in(page, live_server, "administrator", username, password)
     assert "Administrator workflow" in page.locator("body").inner_text()
     context.close()
+
+
+def test_admin_overview_is_responsive_without_horizontal_overflow(browser, live_server):
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+
+    _sign_in(
+        page,
+        live_server,
+        "administrator",
+        "e2e-admin",
+        "E2eAdminPass123!",
+    )
+    page.goto(f"{live_server}/admin/")
+
+    assert "Admin overview" in page.locator("body").inner_text()
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= window.innerWidth"
+    )
+
+    context.close()
