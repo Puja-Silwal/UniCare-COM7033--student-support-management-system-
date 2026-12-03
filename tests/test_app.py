@@ -2144,6 +2144,126 @@ def test_administrator_can_create_and_disable_user(client, app):
         assert not db.session.get(User, user_id).is_active
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "expected_message"),
+    [
+        ("email", "not-an-email", "Enter a valid email address."),
+        ("username", "invalid username", "Username must be 3 to 32 characters"),
+        ("username", "a" * 33, "Username must be 3 to 32 characters"),
+        ("password", "short", "Password must be between 12 and 128 characters."),
+        ("password", "p" * 129, "Password must be between 12 and 128 characters."),
+        ("student_id", "", "Students must have a student ID"),
+        ("student_id", "S" * 21, "Student ID must be 20 characters or fewer."),
+        ("course", "", "Students must have a course"),
+        ("course", "c" * 151, "Course must be 150 characters or fewer."),
+        ("study_level", "Doctorate", "Choose a valid study level."),
+        ("student_id", "U123", "That student ID is already in use."),
+        ("email", "student@example.com", "That email address is already in use."),
+        ("username", "student", "That username is already in use."),
+    ],
+)
+def test_admin_user_creation_rejects_invalid_or_duplicate_values(
+    client, app, field, value, expected_message
+):
+    login(client, "admin")
+    data = {
+        "username": "newstudent",
+        "first_name": "New",
+        "surname": "Student",
+        "email": "newstudent@example.com",
+        "password": "LongPassword123!",
+        "role": "student",
+        "student_id": "U999",
+        "course": "Nursing",
+        "study_level": "Undergraduate",
+    }
+    data[field] = value
+
+    response = client.post(
+        "/admin/users/new",
+        data=data,
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert expected_message.encode() in response.data
+    with app.app_context():
+        assert User.query.count() == 3
+
+
+@pytest.mark.parametrize("role", ["staff", "administrator"])
+def test_admin_user_creation_keeps_valid_nonstudent_roles(client, app, role):
+    login(client, "admin")
+    response = client.post(
+        "/admin/users/new",
+        data={
+            "username": f"new{role}",
+            "first_name": "New",
+            "surname": "User",
+            "email": f"new{role}@example.com",
+            "password": "LongPassword123!",
+            "role": role,
+            "student_id": f"{role.upper()}-001",
+            "course": "Student Support",
+            "study_level": "Other",
+        },
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert b"User created successfully." in response.data
+    with app.app_context():
+        user = User.query.filter_by(username=f"new{role}").one()
+        assert user.role == role
+        assert user.is_active
+        assert user.is_approved
+        assert user.student_id == f"{role.upper()}-001"
+        assert user.course == "Student Support"
+        assert user.study_level == "Other"
+
+
+def test_admin_user_creation_handles_unique_constraint_race(client, app, monkeypatch):
+    login(client, "admin")
+    original_commit = db.session.commit
+
+    def commit_with_duplicate_submission():
+        db.session.add(
+            User(
+                username="newstudent",
+                first_name="Concurrent",
+                surname="User",
+                email="concurrent@example.com",
+                password_hash="not-used",
+                role="student",
+            )
+        )
+        original_commit()
+
+    monkeypatch.setattr(db.session, "commit", commit_with_duplicate_submission)
+    response = client.post(
+        "/admin/users/new",
+        data={
+            "username": "newstudent",
+            "first_name": "New",
+            "surname": "Student",
+            "email": "newstudent@example.com",
+            "password": "LongPassword123!",
+            "role": "student",
+            "student_id": "U999",
+            "course": "Nursing",
+        },
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert (
+        b"The account could not be created because the database rejected "
+        b"the submitted account details."
+    ) in response.data
+    with app.app_context():
+        assert User.query.count() == 3
+
+
 def test_deactivating_staff_returns_active_cases_but_keeps_closed_cases(client, app):
     with app.app_context():
         student = User.query.filter_by(username="student").one()

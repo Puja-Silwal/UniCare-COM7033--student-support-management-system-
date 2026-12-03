@@ -18,7 +18,7 @@ from flask import (
 )
 from flask_login import current_user
 from sqlalchemy import func, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app import db
 from app.audit import record_audit, verify_audit_chain
@@ -802,56 +802,122 @@ def edit_department(department_id):
 @role_required("administrator")
 def new_user():
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
+        username = request.form.get("username", "").strip().lower()
         first_name = request.form.get("first_name", "").strip()
         surname = request.form.get("surname", "").strip()
         phone_number = request.form.get("phone_number", "").strip() or None
         email = request.form.get("email", "").strip().lower()
-        role = request.form.get("role", "")
+        role = request.form.get("role", "").strip().lower()
         password = request.form.get("password", "")
-        student_id = request.form.get("student_id", "").strip() or None
+        student_id = request.form.get("student_id", "").strip().upper() or None
         course = request.form.get("course", "").strip() or None
         study_level = request.form.get("study_level", "").strip() or None
 
-        if (
-            len(username) < 3
-            or not first_name
-            or len(first_name) > 80
-            or not surname
-            or len(surname) > 100
-            or len(password) < 12
-            or (phone_number and len(phone_number) > 30)
-            or (study_level and len(study_level) > 50)
+        errors = []
+        if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
+            errors.append(
+                "Username must be 3 to 32 characters and use letters, numbers, dots, underscores or hyphens."
+            )
+        if not first_name or len(first_name) > 80:
+            errors.append("Enter a first name using no more than 80 characters.")
+        if not surname or len(surname) > 100:
+            errors.append("Enter a surname using no more than 100 characters.")
+        if phone_number and len(phone_number) > 30:
+            errors.append("Phone number must be 30 characters or fewer.")
+        if role not in ("student", "staff", "administrator"):
+            errors.append("Invalid role.")
+        if role == "student":
+            if not student_id:
+                errors.append("Students must have a student ID.")
+            elif len(student_id) > 20:
+                errors.append("Student ID must be 20 characters or fewer.")
+            if not course:
+                errors.append("Students must have a course.")
+            elif len(course) > 150:
+                errors.append("Course must be 150 characters or fewer.")
+        if study_level and study_level not in (
+            "Foundation",
+            "Undergraduate",
+            "Postgraduate",
+            "Other",
         ):
-            flash(
-                "Enter valid name and profile details, a username of 3+ characters and password of 12+ characters.",
-                "danger",
-            )
-        elif role not in ("student", "staff", "administrator"):
-            flash("Invalid role.", "danger")
-        elif User.query.filter(
-            (User.username == username) | (User.email == email)
+            errors.append("Choose a valid study level.")
+        if len(password) < 12 or len(password) > 128:
+            errors.append("Password must be between 12 and 128 characters.")
+        try:
+            email = validate_email(email, check_deliverability=False).normalized
+        except EmailNotValidError:
+            errors.append("Enter a valid email address.")
+
+        if errors:
+            for error in errors:
+                flash(error, "danger")
+            return render_template("admin/new_user.html")
+
+        duplicate_errors = []
+        if User.query.filter(func.lower(User.username) == username).first():
+            duplicate_errors.append("That username is already in use.")
+        if User.query.filter(func.lower(User.email) == email).first():
+            duplicate_errors.append("That email address is already in use.")
+        if student_id and User.query.filter(
+            func.upper(User.student_id) == student_id
         ).first():
-            flash("Username or email already exists.", "danger")
-        else:
-            user = User(
-                username=username,
-                first_name=first_name,
-                surname=surname,
-                phone_number=phone_number,
-                email=email,
-                role=role,
-                student_id=student_id,
-                course=course,
-                study_level=study_level,
-            )
-            user.set_password(password)
-            db.session.add(user)
+            duplicate_errors.append("That student ID is already in use.")
+        if duplicate_errors:
+            for error in duplicate_errors:
+                flash(error, "danger")
+            return render_template("admin/new_user.html")
+
+        if role != "student":
+            student_id = None
+            course = None
+            study_level = None
+
+        user = User(
+            username=username,
+            first_name=first_name,
+            surname=surname,
+            phone_number=phone_number,
+            email=email,
+            role=role,
+            student_id=student_id,
+            course=course,
+            study_level=study_level,
+        )
+        user.set_password(password)
+        db.session.add(user)
+        try:
             db.session.flush()
             record_audit(current_user.id, "USER_CREATED", "User", user.id)
             db.session.commit()
-            flash("User created successfully.", "success")
-            return redirect(url_for("admin.users"))
+        except IntegrityError as error:
+            db.session.rollback()
+            duplicate_errors = []
+            if User.query.filter(func.lower(User.username) == username).first():
+                duplicate_errors.append("That username is already in use.")
+            if User.query.filter(func.lower(User.email) == email).first():
+                duplicate_errors.append("That email address is already in use.")
+            if student_id and User.query.filter(
+                func.upper(User.student_id) == student_id
+            ).first():
+                duplicate_errors.append("That student ID is already in use.")
+            if duplicate_errors:
+                for duplicate_error in duplicate_errors:
+                    flash(duplicate_error, "danger")
+            else:
+                current_app.logger.error(
+                    "Administrator account creation failed with %s.",
+                    type(error).__name__,
+                )
+                flash(
+                    "The account could not be created because the database rejected "
+                    "the submitted account details.",
+                    "danger",
+                )
+            return render_template("admin/new_user.html")
+
+        flash("User created successfully.", "success")
+        return redirect(url_for("admin.users"))
     return render_template("admin/new_user.html")
 
 

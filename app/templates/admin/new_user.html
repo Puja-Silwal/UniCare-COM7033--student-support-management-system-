@@ -7,7 +7,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label for="first_name">First name</label><input id="first_name" name="first_name" maxlength="80" required>
   <label for="surname">Surname</label><input id="surname" name="surname" maxlength="100" required>
-  <label for="username">Username</label><input id="username" name="username" maxlength="100" required>
+  <label for="username">Username</label><input id="username" name="username" minlength="3" maxlength="32" required>
   <label for="email">Email</label><input id="email" type="email" name="email" maxlength="254" required>
   <label for="phone_number">Phone number (optional)</label><input id="phone_number" type="tel" name="phone_number" maxlength="30">
   <label for="password">Temporary password</label>
