@@ -8,6 +8,8 @@
   </div>
   {% if current_user.role == 'student' %}
   <a class="button primary" href="{{ url_for('cases.new_case') }}">New request</a>
+  {% elif current_user.role == 'staff' %}
+  <a class="button primary" href="{{ url_for('cases.staff_new_case') }}">Create request for a student</a>
   {% endif %}
 </div>
 {% if current_user.role == 'staff' %}
@@ -38,6 +40,17 @@
     <strong>{{ dashboard_stats.closed }}</strong>
   </article>
 </section>
+{% if current_user.role == 'staff' %}
+<section class="dashboard-summary" aria-label="Staff case worklists">
+  {% for worklist in staff_worklists %}
+  <a class="summary-card summary-active" href="{{ url_for('cases.dashboard', worklist=worklist.key) }}" aria-label="{{ worklist.label }}: {{ worklist.count }} case{% if worklist.count != 1 %}s{% endif %}">
+    <span class="summary-label">{{ worklist.label }}</span>
+    <strong>{{ worklist.count }}</strong>
+  </a>
+  {% endfor %}
+</section>
+<p class="field-help">“Responded cases” are In Progress cases whose latest message was sent by you. A student reply moves the case back to In Progress.</p>
+{% endif %}
 <form class="filter-panel" method="get" action="{{ url_for('cases.dashboard') }}">
   <div class="filter-grid">
     <div>
@@ -71,6 +84,27 @@
         {% endfor %}
       </select>
     </div>
+    {% if current_user.role == 'staff' %}
+    <div>
+      <label for="worklist">Staff worklist</label>
+      <select id="worklist" name="worklist">
+        <option value="">All authorised cases</option>
+        {% for worklist in staff_worklists %}
+        <option value="{{ worklist.key }}" {% if filters.worklist == worklist.key %}selected{% endif %}>{{ worklist.label }} ({{ worklist.count }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% if current_user.role == 'administrator' %}
+    <div>
+      <label for="assignment">Assignment</label>
+      <select id="assignment" name="assignment">
+        <option value="">All cases</option>
+        <option value="assigned" {% if filters.assignment == 'assigned' %}selected{% endif %}>Assigned</option>
+        <option value="unassigned" {% if filters.assignment == 'unassigned' %}selected{% endif %}>Unassigned</option>
+      </select>
+    </div>
+    {% endif %}
     <div>
       <label for="from_date">Submitted from</label>
       <input id="from_date" name="from_date" type="date" value="{{ filters.from_date }}">
@@ -86,21 +120,27 @@
   </div>
 </form>
 {% if cases %}
-<p class="field-help">{{ cases|length }} case{% if cases|length != 1 %}s{% endif %} found.</p>
+<p class="field-help">{{ pagination.total }} case{% if pagination.total != 1 %}s{% endif %} found. Showing {{ pagination.first }} to {{ pagination.last }} on this page.</p>
 <div class="table-wrap">
   <table>
+    <caption class="sr-only">Support cases</caption>
     <thead>
       <tr>
-        <th>Case</th>
+        <th scope="col">Case</th>
         {% if current_user.role != 'student' %}
-        <th>Student</th>
+        <th scope="col">Student</th>
         {% endif %}
-        <th>Category</th>
-        <th>Status</th>
-        <th>Priority</th>
-        <th>Submitted</th>
-        <th>Updated</th>
-        <th></th>
+        {% if current_user.role == 'administrator' %}
+        <th scope="col">Assigned staff</th>
+        {% endif %}
+        <th scope="col">Category</th>
+        <th scope="col">Status</th>
+        <th scope="col">Case stage</th>
+        <th scope="col">Priority</th>
+        {% if current_user.role in ('staff', 'administrator') %}<th scope="col">Rating</th>{% endif %}
+        <th scope="col">Submitted</th>
+        <th scope="col">Updated</th>
+        <th scope="col"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -110,13 +150,20 @@
         {% if current_user.role != 'student' %}
         <td>{{ case.student.full_name }}</td>
         {% endif %}
+        {% if current_user.role == 'administrator' %}
+        <td>{% if case.assigned_to %}{{ case.assigned_to.full_name }}{% else %}Unassigned{% endif %}</td>
+        {% endif %}
         <td>{{ case.category }}</td>
         <td>
           <span class="status status-{{ case.status|lower|replace(' ', '-') }}">
             {{ case.status }}
           </span>
         </td>
+        <td>{{ case_stages.get(case.id, case.status) }}</td>
         <td>{{ case.priority }}</td>
+        {% if current_user.role in ('staff', 'administrator') %}
+        <td>{% if case.satisfaction_rating and (current_user.role == 'administrator' or case.satisfaction_rating.staff_id == current_user.id) %}{{ case.satisfaction_rating.rating }}/5{% else %}—{% endif %}</td>
+        {% endif %}
         <td>{{ case.submission_date.strftime('%d %b %Y') }}</td>
         <td>{{ case.last_updated.strftime('%d %b %Y') }}</td>
         <td>
@@ -127,6 +174,17 @@
     </tbody>
   </table>
 </div>
+{% if pagination.pages > 1 %}
+<nav class="filter-actions" aria-label="Case dashboard pages">
+  {% if pagination.has_prev %}
+  <a class="button secondary" rel="prev" href="{{ page_urls['previous'] }}">Previous</a>
+  {% endif %}
+  <span class="field-help">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+  {% if pagination.has_next %}
+  <a class="button secondary" rel="next" href="{{ page_urls['next'] }}">Next</a>
+  {% endif %}
+</nav>
+{% endif %}
 {% else %}
 <section class="empty-state">
   <h2>No support cases found</h2>

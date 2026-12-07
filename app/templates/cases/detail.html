@@ -8,6 +8,7 @@
       <dt>Student</dt><dd>{{ case.student.full_name }}</dd>
       <dt>Category</dt><dd>{{ case.category }}</dd>
       <dt>Status</dt><dd>{{ case.status }}</dd>
+      <dt>Case stage</dt><dd>{{ case_stage }}</dd>
       <dt>Priority</dt><dd>{{ case.priority }}</dd>
       <dt>Assigned support</dt><dd>{{ case.assigned_to.full_name if case.assigned_to else 'Unassigned' }}</dd>
       <dt>Sharing preference</dt><dd>{{ 'Consent given' if case.consent_to_share else 'No consent given' }}</dd>
@@ -16,7 +17,21 @@
     <h2>Request details</h2>
     <p class="description">{{ case.description }}</p>
   </section>
-  {% if current_user.role in ('staff', 'administrator') and case.admin_review_reason %}
+  <section class="panel" aria-labelledby="case-timing-heading">
+    <h2 id="case-timing-heading">Case timeline and elapsed times</h2>
+    <dl class="case-details">
+      <dt>Submitted</dt><dd>{{ case.submission_date.strftime('%d %b %Y, %H:%M') }}</dd>
+      <dt>Current assignment date</dt><dd>{{ case_timing.current_assignment_at.strftime('%d %b %Y, %H:%M') if case_timing.current_assignment_at else 'Not currently assigned' }}</dd>
+      <dt>Time to first assignment</dt><dd>{% if case_timing.assignment_pending %}Not yet assigned; {{ case_timing.assignment_delay_hours }} hours elapsed{% elif case_timing.assignment_delay_hours is not none %}{{ case_timing.assignment_delay_hours }} hours{% else %}Not recorded{% endif %}</dd>
+      <dt>First Staff response</dt><dd>{{ case_timing.first_response_at.strftime('%d %b %Y, %H:%M') if case_timing.first_response_at else 'Not yet recorded' }}</dd>
+      <dt>Time to first response</dt><dd>{% if case_timing.first_response_hours is not none %}{{ case_timing.first_response_hours }} hours{% else %}Pending; {{ case_timing.first_response_pending_hours }} hours elapsed{% endif %}</dd>
+      <dt>Resolution date</dt><dd>{{ case_timing.resolution_at.strftime('%d %b %Y, %H:%M') if case_timing.resolution_at else ('Not recorded' if case.status == 'Closed' else 'Not resolved') }}</dd>
+      <dt>Total resolution time</dt><dd>{% if case_timing.resolution_hours is not none %}{{ case_timing.resolution_hours }} hours{% elif case_timing.open_hours is not none %}Open for {{ case_timing.open_hours }} hours{% else %}Not recorded{% endif %}</dd>
+      {% if case_timing.waiting_label %}<dt>{{ case_timing.waiting_label }}</dt><dd>{{ case_timing.waiting_hours }} hours</dd>{% endif %}
+    </dl>
+    <p class="field-help">The stored status remains authoritative. “Responded” means the assigned Staff member sent the latest message; it does not mean the case is resolved.</p>
+  </section>
+  {% if current_user.role in ('staff', 'administrator') and case.admin_review_reason and not staff_outcomes and (current_user.role == 'administrator' or case.assigned_to_id == current_user.id) %}
   <section class="admin-review-notice" aria-labelledby="admin-review-heading">
     <div>
       <h2 id="admin-review-heading">{{ 'Administrator review requested' if case.admin_review_requested else 'Previous administrator review request' }}</h2>
@@ -30,11 +45,43 @@
     {% endif %}
   </section>
   {% endif %}
+  {% if staff_outcomes %}
+  <section class="panel" aria-labelledby="staff-outcomes-heading">
+    <h2 id="staff-outcomes-heading">Staff outcomes and administrator actions</h2>
+    {% for outcome in staff_outcomes %}
+    <article class="staff-record">
+      <h3>{{ outcome.requested_action }}</h3>
+      <p><strong>{{ outcome.staff.full_name }}</strong> · <time datetime="{{ outcome.created_at.isoformat() }}">{{ outcome.created_at.strftime('%d %b %Y, %H:%M') }}</time></p>
+      <p>{{ outcome.details }}</p>
+      <p class="field-help">Record: {{ outcome.state|replace('_', ' ')|title }}</p>
+      {% if outcome.admin_response %}
+      <div class="admin-review-notice">
+        <h4>Administrator requested further work</h4>
+        <p>{{ outcome.admin_response }}</p>
+        {% if outcome.reviewed_by %}<small>{{ outcome.reviewed_by.full_name }} · {{ outcome.reviewed_at.strftime('%d %b %Y, %H:%M') }}</small>{% endif %}
+      </div>
+      {% endif %}
+      {% if current_user.role == 'administrator' and outcome.state == 'pending_admin' and case.assigned_to %}
+      <form method="post" action="{{ url_for('cases.request_further_staff_work', case_id=case.id, outcome_id=outcome.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="admin-response-{{ outcome.id }}">Request further work from the assigned Staff member</label>
+        <textarea id="admin-response-{{ outcome.id }}" name="admin_response" rows="3" minlength="10" maxlength="1000" required></textarea>
+        <button type="submit" class="button secondary">Request further work</button>
+      </form>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
   {% if current_user.role == 'student' and case.status == 'New' and case.assigned_to_id is none %}
   <section class="panel">
     <h2>Request actions</h2>
+    {% if student_can_edit %}
     <p>You can edit or withdraw this request while it is new and unassigned.</p>
     <a class="button secondary" href="{{ url_for('cases.edit_case', case_id=case.id) }}">Edit request</a>
+    {% else %}
+    <p>Original request details can no longer be edited after assignment.</p>
+    {% endif %}
     <form method="post" action="{{ url_for('cases.withdraw_case', case_id=case.id) }}" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="button danger">Withdraw request</button>
@@ -78,15 +125,29 @@
       <textarea id="internal_notes" name="internal_notes" rows="4" maxlength="5000"></textarea>
       <button type="submit" class="button primary">Save changes</button>
     </form>
+    {% if current_user.role == 'administrator' and case.status != 'Withdrawn' %}
+    <form method="post" action="{{ url_for('cases.archive_case', case_id=case.id) }}" onsubmit="return confirm('Archive this case by marking it Closed?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="button danger">Archive case</button>
+    </form>
+    {% elif current_user.role == 'administrator' %}
+    <p class="field-help">Withdrawn cases cannot be archived.</p>
+    {% endif %}
     {% if current_user.role == 'staff' and case.assigned_to_id == current_user.id and case.status not in ('Closed', 'Withdrawn') %}
     <div class="staff-case-actions">
       {% if not case.admin_review_requested %}
-      <form method="post" action="{{ url_for('cases.escalate_case', case_id=case.id) }}">
+      <form method="post" action="{{ url_for('cases.submit_staff_outcome', case_id=case.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label for="escalation-reason">Request administrator review</label>
-        <p class="field-help">Use for staff complaints, privacy or access concerns, cross-service cases, or decisions outside staff authority.</p>
-        <textarea id="escalation-reason" name="reason" rows="3" minlength="10" maxlength="1000" required></textarea>
-        <button type="submit" class="button secondary">Escalate to admin</button>
+        <label for="requested_action">Outcome and next action</label>
+        <select id="requested_action" name="requested_action" required>
+          {% for action in ['Resolved', 'Further Assignment Required', 'Reassessment Required', 'Awaiting Student Response', 'In Progress'] %}
+          <option value="{{ action }}">{{ action }}</option>
+          {% endfor %}
+        </select>
+        <label for="outcome-details">Update for the case record</label>
+        <textarea id="outcome-details" name="details" rows="3" minlength="10" maxlength="1000" required></textarea>
+        <p class="field-help">Further assignment and reassessment outcomes are sent to Admin for review. Keep student-facing responses in Messages; this outcome detail is visible to Staff and Admin only.</p>
+        <button type="submit" class="button secondary">Record outcome</button>
       </form>
       {% endif %}
       {% if not case.admin_review_requested %}
@@ -167,6 +228,33 @@
   <p class="field-help">Messaging is unavailable for this case in its current state or assignment.</p>
   {% endif %}
 </section>
+{% if current_user.role == 'student' and can_rate %}
+<section class="panel" aria-labelledby="rating-heading">
+  <h2 id="rating-heading">Rate your support</h2>
+  <p>Your feedback is shared with the assigned Staff member and administrators. It does not change your case status.</p>
+  <form method="post" action="{{ url_for('cases.submit_case_rating', case_id=case.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset>
+      <legend>How would you rate the support you received?</legend>
+      <div class="rating-options">
+        {% for value in range(1, 6) %}
+        <label><input type="radio" name="rating" value="{{ value }}" required> {{ value }} star{% if value != 1 %}s{% endif %}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <label for="rating-feedback">Optional feedback</label>
+    <textarea id="rating-feedback" name="feedback" rows="3" maxlength="1000"></textarea>
+    <button type="submit" class="button primary">Submit rating</button>
+  </form>
+</section>
+{% endif %}
+{% if case_rating %}
+<section class="panel" aria-labelledby="rating-heading">
+  <h2 id="rating-heading">Support satisfaction rating</h2>
+  <p><strong>{{ case_rating.rating }} / 5 stars</strong> · {{ case_rating.staff.full_name }} · {{ case_rating.created_at.strftime('%d %b %Y, %H:%M') }}</p>
+  {% if case_rating.feedback %}<p>{{ case_rating.feedback }}</p>{% else %}<p>No written feedback was provided.</p>{% endif %}
+</section>
+{% endif %}
 <section class="panel history-panel">
   <h2>Case history</h2>
   {% if history %}

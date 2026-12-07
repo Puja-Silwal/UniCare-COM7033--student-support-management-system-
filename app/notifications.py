@@ -12,6 +12,7 @@ NOTIFICATION_EVENTS = {
     "message": "New case message",
     "admin_review_requested": "Administrator review requested",
     "admin_review_resolved": "Administrator review completed",
+    "admin_work_requested": "Additional staff work requested",
 }
 
 
