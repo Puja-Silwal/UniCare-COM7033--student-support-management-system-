@@ -13,14 +13,16 @@ from app.models import (
     CaseHistory,
     CaseMessage,
     CaseNote,
+    CaseSatisfactionRating,
     DepartmentCategory,
     MFARecoveryCode,
+    StaffCaseOutcome,
     SupportDepartment,
     SupportCase,
     User,
 )
 
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 
 
 def _column_names(connection, table_name):
@@ -215,6 +217,13 @@ def ensure_audit_integrity(audit_engine):
         connection.exec_driver_sql(
             "CREATE TABLE IF NOT EXISTS audit_schema_migrations "
             "(version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL)"
+        )
+        connection.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS audit_write_lock "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), lock_version INTEGER NOT NULL)"
+        )
+        connection.exec_driver_sql(
+            "INSERT OR IGNORE INTO audit_write_lock (id, lock_version) VALUES (1, 0)"
         )
         schema_version = connection.execute(
             text("SELECT MAX(version) FROM audit_schema_migrations")
@@ -611,6 +620,10 @@ def upgrade_schema(engine):
                     'ON "user" (department_id)'
                 )
 
+        if version < 6:
+            StaffCaseOutcome.__table__.create(connection, checkfirst=True)
+            CaseSatisfactionRating.__table__.create(connection, checkfirst=True)
+
         tables = set(inspect(connection).get_table_names())
         for model in (
             SupportCase,
@@ -619,6 +632,8 @@ def upgrade_schema(engine):
             MFARecoveryCode,
             SupportDepartment,
             DepartmentCategory,
+            StaffCaseOutcome,
+            CaseSatisfactionRating,
         ):
             if model.__table__.name in tables:
                 for index in model.__table__.indexes:

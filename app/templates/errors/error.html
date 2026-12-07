@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ status_code }} - UniCare{% endblock %}
+{% block content %}
+<section class="panel error-page" aria-labelledby="error-heading">
+  <p class="error-code" aria-hidden="true">{{ status_code }}</p>
+  <h1 id="error-heading">{{ title }}</h1>
+  <p class="error-message">{{ message }}</p>
+  <div class="error-actions">
+    <a class="button primary" href="{{ primary_url }}">{{ primary_label }}</a>
+    {% if secondary_url %}<a class="button secondary" href="{{ secondary_url }}">{{ secondary_label }}</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

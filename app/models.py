@@ -187,6 +187,16 @@ class SupportCase(db.Model):
         back_populates="case",
         order_by="(CaseMessage.created_at, CaseMessage.id)",
     )
+    staff_outcomes = db.relationship(
+        "StaffCaseOutcome",
+        back_populates="case",
+        order_by="(StaffCaseOutcome.created_at, StaffCaseOutcome.id)",
+    )
+    satisfaction_rating = db.relationship(
+        "CaseSatisfactionRating",
+        back_populates="case",
+        uselist=False,
+    )
 
 
 class CaseMessage(db.Model):
@@ -276,6 +286,75 @@ class CaseAssignment(db.Model):
     case = db.relationship("SupportCase", back_populates="assignments")
     staff = db.relationship("User", foreign_keys=[staff_id])
     assigned_by = db.relationship("User", foreign_keys=[assigned_by_id])
+
+
+class StaffCaseOutcome(db.Model):
+    __tablename__ = "staff_case_outcomes"
+    __table_args__ = (
+        CheckConstraint(
+            "requested_action IN ('Resolved', 'Further Assignment Required', "
+            "'Reassessment Required', 'Awaiting Student Response', 'In Progress')",
+            name="ck_staff_case_outcome_action",
+        ),
+        CheckConstraint(
+            "state IN ('pending_admin', 'awaiting_staff', 'recorded', 'completed')",
+            name="ck_staff_case_outcome_state",
+        ),
+        Index("ix_staff_case_outcomes_case_created", "case_id", "created_at"),
+        Index("ix_staff_case_outcomes_state_created", "state", "created_at"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    case_id = db.Column(
+        db.Integer,
+        db.ForeignKey("support_case.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    staff_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    requested_action = db.Column(db.String(40), nullable=False)
+    details = db.Column(EncryptedText(), nullable=True)
+    state = db.Column(db.String(20), nullable=False, default="recorded")
+    admin_response = db.Column(EncryptedText(), nullable=True)
+    reviewed_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+
+    case = db.relationship("SupportCase", back_populates="staff_outcomes")
+    staff = db.relationship("User", foreign_keys=[staff_id])
+    reviewed_by = db.relationship("User", foreign_keys=[reviewed_by_id])
+
+
+class CaseSatisfactionRating(db.Model):
+    __tablename__ = "case_satisfaction_ratings"
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 5", name="ck_case_rating_range"),
+        UniqueConstraint("case_id", name="uq_case_satisfaction_rating_case"),
+        Index("ix_case_satisfaction_ratings_staff_created", "staff_id", "created_at"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    case_id = db.Column(
+        db.Integer,
+        db.ForeignKey("support_case.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    student_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    staff_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    rating = db.Column(db.Integer, nullable=False)
+    feedback = db.Column(EncryptedText(), nullable=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    case = db.relationship("SupportCase", back_populates="satisfaction_rating")
+    student = db.relationship("User", foreign_keys=[student_id])
+    staff = db.relationship("User", foreign_keys=[staff_id])
 
 
 class AuditLog(db.Model):

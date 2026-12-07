@@ -1,6 +1,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+playwright-report/
+test-results/
 .venv/
 venv/
 instance/
@@ -8,6 +12,15 @@ instance/
 *.sqlite
 *.sqlite3
 .env
+.env.*
+*.log
+*.bak
+*.backup
+backups/
 .coverage
 htmlcov/
+
+# Generated delivery archives and local review bundle; keep source and evidence visible.
+*.zip
+/review_bundle.md
 
