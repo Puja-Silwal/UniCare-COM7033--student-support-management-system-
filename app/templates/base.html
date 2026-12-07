@@ -19,6 +19,7 @@
       {% if current_user.role == 'administrator' %}
       <a href="{{ url_for('admin.overview') }}">Overview</a>
       <a href="{{ url_for('cases.dashboard') }}">Cases</a>
+      <a href="{{ url_for('admin.archived_cases') }}">Archived cases</a>
       {% else %}
       <a href="{{ url_for('cases.dashboard') }}">Dashboard</a>
       {% endif %}
@@ -29,6 +30,7 @@
       {% if current_user.role == 'administrator' %}
       <a href="{{ url_for('admin.users') }}">Users</a>
       <a href="{{ url_for('admin.reports') }}">Reports</a>
+      <a href="{{ url_for('admin.satisfaction_ratings') }}">Ratings</a>
       <a href="{{ url_for('admin.departments') }}">Departments</a>
       <a href="{{ url_for('admin.system_status') }}">System status</a>
       <a href="{{ url_for('admin.audit') }}">Audit log</a>

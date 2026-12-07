@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 
 from flask import request
+from sqlalchemy import select
 
 from app import db
 from app.models import AuditLog
@@ -29,7 +30,18 @@ def audit_entry_hash(previous_hash, actor_id, action, target_type, target_id,
 
 def verify_audit_chain():
     previous_hash = None
-    entries = AuditLog.query.order_by(AuditLog.id).all()
+    statement = select(
+        AuditLog.actor_id,
+        AuditLog.action,
+        AuditLog.target_type,
+        AuditLog.target_id,
+        AuditLog.details,
+        AuditLog.created_at,
+        AuditLog.ip_address,
+        AuditLog.previous_hash,
+        AuditLog.entry_hash,
+    ).order_by(AuditLog.id).execution_options(stream_results=True)
+    entries = db.session.execute(statement).yield_per(500)
     for entry in entries:
         expected_hash = audit_entry_hash(
             previous_hash,
@@ -49,6 +61,14 @@ def verify_audit_chain():
 
 def record_audit(actor_id, action, target_type, target_id=None, details=None):
     db.session.flush()
+    session = db.session()
+    audit_connection = session.connection(bind_arguments={"mapper": AuditLog})
+    if audit_connection.connection.in_transaction:
+        audit_connection.exec_driver_sql(
+            "UPDATE audit_write_lock SET lock_version = lock_version + 1 WHERE id = 1"
+        )
+    else:
+        audit_connection.exec_driver_sql("BEGIN IMMEDIATE")
     previous = AuditLog.query.order_by(AuditLog.id.desc()).first()
     previous_hash = previous.entry_hash if previous else None
     entry = AuditLog(

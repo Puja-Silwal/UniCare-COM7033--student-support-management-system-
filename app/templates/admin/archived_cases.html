@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Archived cases - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">Administrator case records</p>
+    <h1>Archived cases</h1>
+    <p class="field-help">Cases archived by an administrator remain available for authorised review.</p>
+  </div>
+  <a class="button secondary" href="{{ url_for('cases.dashboard') }}">Back to all cases</a>
+</div>
+{% if cases %}
+<p class="field-help">{{ pagination.total }} archived case{% if pagination.total != 1 %}s{% endif %}.</p>
+<div class="table-wrap">
+  <table>
+    <caption class="sr-only">Cases archived by an administrator</caption>
+    <thead>
+      <tr>
+        <th scope="col">Case</th>
+        <th scope="col">Student</th>
+        <th scope="col">Category</th>
+        <th scope="col">Current status</th>
+        <th scope="col">Archived</th>
+        <th scope="col"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for case in cases %}
+      <tr>
+        <td>#{{ case.id }}</td>
+        <td>{{ case.student.full_name }}</td>
+        <td>{{ case.category }}</td>
+        <td><span class="status status-{{ case.status|lower|replace(' ', '-') }}">{{ case.status }}</span></td>
+        <td>{% if archived_at.get(case.id) %}{{ archived_at[case.id].strftime('%d %b %Y') }}{% else %}-{% endif %}</td>
+        <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=case.id) }}">Review</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pagination.pages > 1 %}
+<nav class="pagination" aria-label="Archived case pages">
+  {% if page_urls.previous %}<a class="button secondary" rel="prev" href="{{ page_urls.previous }}">Previous</a>{% endif %}
+  <span class="field-help">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+  {% if page_urls.next %}<a class="button secondary" rel="next" href="{{ page_urls.next }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<section class="empty-state">
+  <h2>No archived cases</h2>
+  <p>Cases archived by an administrator will appear here.</p>
+</section>
+{% endif %}
+{% endblock %}

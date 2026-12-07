@@ -42,6 +42,18 @@
   </form>
 </section>
 
+{% if user.role == 'staff' %}
+<section class="panel" aria-labelledby="staff-assignment-heading">
+  <h2 id="staff-assignment-heading">Administrator-controlled Staff assignment</h2>
+  <dl class="case-details">
+    <dt>Department</dt><dd>{{ user.department.name if user.department else 'Not assigned' }}</dd>
+    <dt>Support categories</dt><dd>{% if user.department and user.department.categories %}{{ user.department.categories|map(attribute='category')|join(', ') }}{% else %}None assigned{% endif %}</dd>
+    <dt>Staff ID</dt><dd>Not stored as a separate profile field in this application.</dd>
+  </dl>
+  <p class="field-help">Department and category access are managed in Departments, not by the Staff member.</p>
+</section>
+{% endif %}
+
 <section class="panel form-panel admin-recent-section" aria-labelledby="password-reset-heading">
   <h2 id="password-reset-heading">Account recovery</h2>
   <p class="field-help">Send a single-use, time-limited password reset link to this account's email address. The password itself is never shown to administrators.</p>
@@ -60,7 +72,8 @@
   {% if user_cases %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Priority</th><th>Last updated</th><th></th></tr></thead>
+      <caption class="sr-only">Cases related to this user</caption>
+      <thead><tr><th scope="col">Case</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Last updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
         {% for case in user_cases %}
         <tr>
@@ -85,7 +98,8 @@
   {% if user_audit %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Time</th><th>Action</th><th>Details</th></tr></thead>
+      <caption class="sr-only">Recent account activity</caption>
+      <thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">Details</th></tr></thead>
       <tbody>
         {% for entry in user_audit %}
         <tr>

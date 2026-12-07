@@ -2,7 +2,7 @@ import csv
 import io
 import re
 import smtplib
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 
 from email_validator import EmailNotValidError, validate_email
 from flask import (
@@ -17,8 +17,9 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.audit import record_audit, verify_audit_chain
@@ -29,7 +30,10 @@ from app.models import (
     AuditLog,
     CaseAssignment,
     CaseHistory,
+    CaseMessage,
+    CaseSatisfactionRating,
     DepartmentCategory,
+    StaffCaseOutcome,
     SupportDepartment,
     SupportCase,
     User,
@@ -39,8 +43,19 @@ from app.notifications import active_administrators, send_case_notification
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
+USER_MANAGEMENT_PAGE_SIZE = 10
+MAX_USER_MANAGEMENT_PAGE = (2**63 - 1) // USER_MANAGEMENT_PAGE_SIZE
+REPORT_PAGE_SIZE = 10
+MAX_REPORT_PAGE = (2**63 - 1) // REPORT_PAGE_SIZE
+AUDIT_PAGE_SIZE = 25
+MAX_AUDIT_PAGE = (2**63 - 1) // AUDIT_PAGE_SIZE
+ARCHIVED_CASE_PAGE_SIZE = 10
+MAX_ARCHIVED_CASE_PAGE = (2**63 - 1) // ARCHIVED_CASE_PAGE_SIZE
+RATING_PAGE_SIZE = 10
+MAX_RATING_PAGE = (2**63 - 1) // RATING_PAGE_SIZE
 
-def _report_cases():
+
+def _report_query():
     category = request.args.get("category", "")
     status = request.args.get("status", "")
     start_text = request.args.get("from_date", "")
@@ -80,12 +95,132 @@ def _report_cases():
         query = query.filter(
             SupportCase.submission_date <= datetime.combine(end_date, time.max)
         )
-    cases = query.order_by(
-        SupportCase.submission_date.desc(), SupportCase.id.desc()
-    ).all()
+    return filters, query
+
+
+def _report_cases(page_number=None):
+    filters, query = _report_query()
+    total_cases = query.count()
+    category_counts = dict(
+        query.with_entities(SupportCase.category, func.count(SupportCase.id))
+        .group_by(SupportCase.category)
+        .all()
+    )
+    status_counts = dict(
+        query.with_entities(SupportCase.status, func.count(SupportCase.id))
+        .group_by(SupportCase.status)
+        .all()
+    )
+
+    closure_dates_query = db.session.query(
+        CaseHistory.case_id,
+        func.max(CaseHistory.updated_at).label("resolved_at"),
+    ).filter(CaseHistory.new_status == "Closed").group_by(CaseHistory.case_id)
+    closure_dates_subquery = closure_dates_query.subquery()
+    elapsed_hours = (
+        func.julianday(closure_dates_subquery.c.resolved_at)
+        - func.julianday(SupportCase.submission_date)
+    ) * 24
+    average_resolution, resolution_count = (
+        query.filter(SupportCase.status == "Closed")
+        .join(
+            closure_dates_subquery,
+            closure_dates_subquery.c.case_id == SupportCase.id,
+        )
+        .filter(elapsed_hours >= 0)
+        .with_entities(func.avg(elapsed_hours), func.count(SupportCase.id))
+        .one()
+    )
+
+    unassigned_cases = query.filter(
+        SupportCase.assigned_to_id.is_(None),
+        SupportCase.status.notin_(("Closed", "Withdrawn")),
+    ).count()
+    outstanding_cases = query.filter(
+        SupportCase.status.notin_(("Closed", "Withdrawn"))
+    ).count()
+    first_assignments = (
+        db.session.query(
+            CaseAssignment.case_id.label("case_id"),
+            func.min(CaseAssignment.assigned_at).label("first_assigned_at"),
+        )
+        .filter(CaseAssignment.action == "assigned")
+        .group_by(CaseAssignment.case_id)
+        .subquery()
+    )
+    assignment_elapsed = (
+        func.julianday(first_assignments.c.first_assigned_at)
+        - func.julianday(SupportCase.submission_date)
+    ) * 24
+    average_assignment_delay, assignment_count = (
+        query.join(
+            first_assignments,
+            first_assignments.c.case_id == SupportCase.id,
+        )
+        .filter(assignment_elapsed >= 0)
+        .with_entities(func.avg(assignment_elapsed), func.count(SupportCase.id))
+        .one()
+    )
+    first_staff_responses = (
+        db.session.query(
+            CaseMessage.case_id.label("case_id"),
+            func.min(CaseMessage.created_at).label("first_response_at"),
+        )
+        .join(User, User.id == CaseMessage.author_id)
+        .filter(User.role == "staff")
+        .group_by(CaseMessage.case_id)
+        .subquery()
+    )
+    first_response_elapsed = (
+        func.julianday(first_staff_responses.c.first_response_at)
+        - func.julianday(SupportCase.submission_date)
+    ) * 24
+    average_first_response, first_response_count = (
+        query.join(
+            first_staff_responses,
+            first_staff_responses.c.case_id == SupportCase.id,
+        )
+        .filter(first_response_elapsed >= 0)
+        .with_entities(func.avg(first_response_elapsed), func.count(SupportCase.id))
+        .one()
+    )
+
+    staff_workload_query = (
+        query.filter(
+            SupportCase.assigned_to_id.is_not(None),
+            SupportCase.status.notin_(("Closed", "Withdrawn")),
+        )
+        .join(User, SupportCase.assigned_to_id == User.id)
+        .with_entities(
+            User.id,
+            User.full_name,
+            func.count(SupportCase.id),
+        )
+        .group_by(User.id, User.first_name, User.surname)
+        .order_by(func.count(SupportCase.id).desc(), User.first_name, User.surname)
+        .all()
+    )
+
+    ordered_query = query.options(
+        joinedload(SupportCase.student),
+        joinedload(SupportCase.assigned_to),
+    ).order_by(SupportCase.submission_date.desc(), SupportCase.id.desc())
+    pagination = None
+    if page_number is None:
+        cases = ordered_query.all()
+    else:
+        pagination = ordered_query.paginate(
+            page=page_number,
+            per_page=REPORT_PAGE_SIZE,
+            error_out=False,
+        )
+        cases = pagination.items
 
     closed_ids = [case.id for case in cases if case.status == "Closed"]
+    page_ids = [case.id for case in cases]
     closure_dates = {}
+    assignment_dates = {}
+    first_response_dates = {}
     if closed_ids:
         closure_dates = dict(
             db.session.query(
@@ -99,41 +234,80 @@ def _report_cases():
             .group_by(CaseHistory.case_id)
             .all()
         )
+    if page_ids:
+        assignment_dates = dict(
+            db.session.query(
+                CaseAssignment.case_id,
+                func.max(CaseAssignment.assigned_at),
+            )
+            .filter(
+                CaseAssignment.case_id.in_(page_ids),
+                CaseAssignment.action == "assigned",
+            )
+            .group_by(CaseAssignment.case_id)
+            .all()
+        )
+        first_response_dates = dict(
+            db.session.query(
+                CaseMessage.case_id,
+                func.min(CaseMessage.created_at),
+            )
+            .join(User, User.id == CaseMessage.author_id)
+            .filter(
+                CaseMessage.case_id.in_(page_ids),
+                User.role == "staff",
+            )
+            .group_by(CaseMessage.case_id)
+            .all()
+        )
 
     report_cases = []
-    durations = []
-    category_counts = {}
-    status_counts = {}
-    staff_load = {}
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     for case in cases:
-        category_counts[case.category] = category_counts.get(case.category, 0) + 1
-        status_counts[case.status] = status_counts.get(case.status, 0) + 1
         resolved_at = closure_dates.get(case.id)
         resolution_hours = None
         if resolved_at:
             elapsed = (resolved_at - case.submission_date).total_seconds() / 3600
             if elapsed >= 0:
                 resolution_hours = round(elapsed, 1)
-                durations.append(resolution_hours)
             else:
                 resolved_at = None
         report_cases.append(
             {
                 "case": case,
+                "assignment_at": (
+                    assignment_dates.get(case.id)
+                    if case.assigned_to_id is not None
+                    else None
+                ),
+                "assignment_delay_hours": round(
+                    max(
+                        (
+                            (assignment_dates[case.id] - case.submission_date)
+                            if case.id in assignment_dates
+                            else (now - case.submission_date)
+                        ).total_seconds(),
+                        0,
+                    )
+                    / 3600,
+                    1,
+                ),
+                "first_response_at": first_response_dates.get(case.id),
+                "first_response_hours": (
+                    round(
+                        (
+                            first_response_dates[case.id] - case.submission_date
+                        ).total_seconds()
+                        / 3600,
+                        1,
+                    )
+                    if case.id in first_response_dates
+                    else None
+                ),
                 "resolved_at": resolved_at,
                 "resolution_hours": resolution_hours,
             }
         )
-        if (
-            case.assigned_to_id
-            and case.status not in ("Closed", "Withdrawn")
-        ):
-            staff = case.assigned_to
-            if staff:
-                entry = staff_load.setdefault(
-                    staff.id, {"name": staff.full_name, "count": 0}
-                )
-                entry["count"] += 1
 
     category_rows = [
         {
@@ -158,17 +332,38 @@ def _report_cases():
         "categories": CATEGORIES,
         "statuses": ALL_STATUSES,
         "cases": report_cases,
-        "total_cases": len(cases),
+        "total_cases": total_cases,
         "closed_cases": status_counts.get("Closed", 0),
-        "average_resolution_hours": (
-            round(sum(durations) / len(durations), 1) if durations else None
+        "unassigned_cases": unassigned_cases,
+        "outstanding_cases": outstanding_cases,
+        "average_assignment_delay_hours": (
+            round(float(average_assignment_delay), 1)
+            if average_assignment_delay is not None
+            else None
         ),
-        "resolution_count": len(durations),
+        "assignment_count": assignment_count,
+        "average_first_response_hours": (
+            round(float(average_first_response), 1)
+            if average_first_response is not None
+            else None
+        ),
+        "first_response_count": first_response_count,
+        "average_resolution_hours": (
+            round(float(average_resolution), 1)
+            if average_resolution is not None
+            else None
+        ),
+        "resolution_count": resolution_count,
         "category_rows": category_rows,
         "status_rows": status_rows,
         "staff_workload": sorted(
-            staff_load.values(), key=lambda entry: (-entry["count"], entry["name"])
+            (
+                {"name": name, "count": count}
+                for _user_id, name, count in staff_workload_query
+            ),
+            key=lambda entry: (-entry["count"], entry["name"]),
         ),
+        "pagination": pagination,
     }
 
 
@@ -273,6 +468,64 @@ def overview():
         .limit(5)
         .all(),
         review_count=SupportCase.query.filter_by(admin_review_requested=True).count(),
+        review_outcomes={
+            outcome.case_id: outcome
+            for outcome in StaffCaseOutcome.query.filter_by(
+                state="pending_admin"
+            )
+            .options(joinedload(StaffCaseOutcome.staff))
+            .order_by(StaffCaseOutcome.created_at, StaffCaseOutcome.id)
+            .all()
+        },
+    )
+
+
+@admin_bp.route("/archived-cases")
+@role_required("administrator")
+def archived_cases():
+    page_number = request.args.get("page", default=1, type=int) or 1
+    page_number = min(max(page_number, 1), MAX_ARCHIVED_CASE_PAGE)
+    query = (
+        SupportCase.query.filter(
+            SupportCase.history.any(CaseHistory.update_description == "Case archived")
+        )
+        .options(joinedload(SupportCase.student))
+        .order_by(SupportCase.last_updated.desc(), SupportCase.id.desc())
+    )
+    pagination = query.paginate(
+        page=page_number,
+        per_page=ARCHIVED_CASE_PAGE_SIZE,
+        error_out=False,
+    )
+    if pagination.pages and page_number > pagination.pages:
+        return redirect(url_for("admin.archived_cases", page=pagination.pages))
+    case_ids = [case.id for case in pagination.items]
+    archived_at = {}
+    if case_ids:
+        archived_at = dict(
+            db.session.query(CaseHistory.case_id, func.max(CaseHistory.updated_at))
+            .filter(
+                CaseHistory.case_id.in_(case_ids),
+                CaseHistory.update_description == "Case archived",
+            )
+            .group_by(CaseHistory.case_id)
+            .all()
+        )
+    page_urls = {
+        key: url_for("admin.archived_cases", page=value)
+        for key, value in (
+            ("previous", pagination.prev_num),
+            ("next", pagination.next_num),
+        )
+        if (key == "previous" and pagination.has_prev)
+        or (key == "next" and pagination.has_next)
+    }
+    return render_template(
+        "admin/archived_cases.html",
+        cases=pagination.items,
+        pagination=pagination,
+        archived_at=archived_at,
+        page_urls=page_urls,
     )
 
 
@@ -359,7 +612,24 @@ def system_status():
 @admin_bp.route("/reports")
 @role_required("administrator")
 def reports():
-    report = _report_cases()
+    page_number = request.args.get("page", default=1, type=int) or 1
+    page_number = min(max(page_number, 1), MAX_REPORT_PAGE)
+    report = _report_cases(page_number)
+    pagination = report["pagination"]
+    if pagination.pages and page_number > pagination.pages:
+        return redirect(
+            url_for("admin.reports", page=pagination.pages, **report["filters"])
+        )
+    page_urls = {}
+    if pagination.has_prev:
+        page_urls["previous"] = url_for(
+            "admin.reports", page=pagination.prev_num, **report["filters"]
+        )
+    if pagination.has_next:
+        page_urls["next"] = url_for(
+            "admin.reports", page=pagination.next_num, **report["filters"]
+        )
+    report["page_urls"] = page_urls
     return render_template("admin/reports.html", **report)
 
 
@@ -497,11 +767,33 @@ def users():
             User.is_approved.is_(True),
             User.is_active.is_(status == "active"),
         )
-    all_users = query.order_by(User.full_name).all()
+    filters = {"q": search, "role": role, "status": status}
+    page_number = request.args.get("page", default=1, type=int) or 1
+    page_number = min(max(page_number, 1), MAX_USER_MANAGEMENT_PAGE)
+    pagination = query.order_by(User.full_name, User.id).paginate(
+        page=page_number,
+        per_page=USER_MANAGEMENT_PAGE_SIZE,
+        error_out=False,
+    )
+    if pagination.pages and page_number > pagination.pages:
+        return redirect(
+            url_for("admin.users", page=pagination.pages, **filters)
+        )
+    page_urls = {}
+    if pagination.has_prev:
+        page_urls["previous"] = url_for(
+            "admin.users", page=pagination.prev_num, **filters
+        )
+    if pagination.has_next:
+        page_urls["next"] = url_for(
+            "admin.users", page=pagination.next_num, **filters
+        )
     return render_template(
         "admin/users.html",
-        users=all_users,
-        filters={"q": search, "role": role, "status": status},
+        users=pagination.items,
+        pagination=pagination,
+        page_urls=page_urls,
+        filters=filters,
     )
 
 
@@ -809,6 +1101,7 @@ def new_user():
         email = request.form.get("email", "").strip().lower()
         role = request.form.get("role", "").strip().lower()
         password = request.form.get("password", "")
+        password_confirmation = request.form.get("confirm_password", "")
         student_id = request.form.get("student_id", "").strip().upper() or None
         course = request.form.get("course", "").strip() or None
         study_level = request.form.get("study_level", "").strip() or None
@@ -844,6 +1137,8 @@ def new_user():
             errors.append("Choose a valid study level.")
         if len(password) < 12 or len(password) > 128:
             errors.append("Password must be between 12 and 128 characters.")
+        elif password != password_confirmation:
+            errors.append("Password and confirmation do not match.")
         try:
             email = validate_email(email, check_deliverability=False).normalized
         except EmailNotValidError:
@@ -867,11 +1162,6 @@ def new_user():
             for error in duplicate_errors:
                 flash(error, "danger")
             return render_template("admin/new_user.html")
-
-        if role != "student":
-            student_id = None
-            course = None
-            study_level = None
 
         user = User(
             username=username,
@@ -1020,8 +1310,11 @@ def update_user_role(user_id):
     if role not in ("student", "staff", "administrator"):
         flash("Invalid role.", "danger")
         return redirect(url_for("admin.users"))
-    if not user.is_approved and role != "staff":
-        flash("Approve this staff application before changing its role.", "danger")
+    if not user.is_approved:
+        flash(
+            "Approve this pending staff or administrator application before changing its role.",
+            "danger",
+        )
         return redirect(url_for("admin.users"))
     if user.id == current_user.id and role != user.role:
         flash("You cannot change your own role.", "danger")
@@ -1056,10 +1349,54 @@ def update_user_role(user_id):
     return redirect(url_for("admin.users"))
 
 
+@admin_bp.route("/ratings")
+@role_required("administrator")
+def satisfaction_ratings():
+    page_number = request.args.get("page", default=1, type=int) or 1
+    page_number = min(max(page_number, 1), MAX_RATING_PAGE)
+    query = CaseSatisfactionRating.query.options(
+        joinedload(CaseSatisfactionRating.case).joinedload(SupportCase.student),
+        joinedload(CaseSatisfactionRating.student),
+        joinedload(CaseSatisfactionRating.staff),
+    ).order_by(CaseSatisfactionRating.created_at.desc(), CaseSatisfactionRating.id.desc())
+    pagination = query.paginate(
+        page=page_number,
+        per_page=RATING_PAGE_SIZE,
+        error_out=False,
+    )
+    if pagination.pages and page_number > pagination.pages:
+        return redirect(url_for("admin.satisfaction_ratings", page=pagination.pages))
+    total_ratings = CaseSatisfactionRating.query.count()
+    average_rating = db.session.query(func.avg(CaseSatisfactionRating.rating)).scalar()
+    return render_template(
+        "admin/ratings.html",
+        ratings=pagination.items,
+        pagination=pagination,
+        total_ratings=total_ratings,
+        average_rating=round(average_rating, 2) if average_rating is not None else None,
+        page_urls={
+            key: url_for("admin.satisfaction_ratings", page=value)
+            for key, value in (
+                ("previous", pagination.prev_num),
+                ("next", pagination.next_num),
+            )
+            if (key == "previous" and pagination.has_prev)
+            or (key == "next" and pagination.has_next)
+        },
+    )
+
+
 @admin_bp.route("/audit")
 @role_required("administrator")
 def audit():
-    entries = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(500).all()
+    page_number = request.args.get("page", default=1, type=int) or 1
+    page_number = min(max(page_number, 1), MAX_AUDIT_PAGE)
+    pagination = AuditLog.query.order_by(
+        AuditLog.created_at.desc(), AuditLog.id.desc()
+    ).paginate(page=page_number, per_page=AUDIT_PAGE_SIZE, error_out=False)
+    if pagination.pages and page_number > pagination.pages:
+        return redirect(url_for("admin.audit", page=pagination.pages))
+    entries = pagination.items
     actor_ids = {entry.actor_id for entry in entries if entry.actor_id is not None}
     actors = {}
     if actor_ids:
@@ -1070,5 +1407,15 @@ def audit():
         "admin/audit.html",
         entries=entries,
         actors=actors,
+        pagination=pagination,
+        page_urls={
+            key: url_for("admin.audit", page=value)
+            for key, value in (
+                ("previous", pagination.prev_num),
+                ("next", pagination.next_num),
+            )
+            if (key == "previous" and pagination.has_prev)
+            or (key == "next" and pagination.has_next)
+        },
         audit_chain_valid=verify_audit_chain(),
     )

@@ -36,17 +36,18 @@
   </div>
 </form>
 <p class="field-help">
-  {{ users|length }} user{% if users|length != 1 %}s{% endif %} found.
+  {{ pagination.total }} user{% if pagination.total != 1 %}s{% endif %} found.
 </p>
 <div class="table-wrap">
   <table>
+    <caption class="sr-only">User accounts</caption>
     <thead>
       <tr>
-        <th>Name</th>
-        <th>Username</th>
-        <th>Role</th>
-        <th>Status</th>
-        <th>Action</th>
+        <th scope="col">Name</th>
+        <th scope="col">Username</th>
+        <th scope="col">Role</th>
+        <th scope="col">Status</th>
+        <th scope="col">Action</th>
       </tr>
     </thead>
     <tbody>
@@ -99,4 +100,15 @@
     </tbody>
   </table>
 </div>
+{% if pagination.pages > 1 %}
+<nav class="filter-actions" aria-label="User management pages">
+  {% if pagination.has_prev %}
+  <a class="button secondary" rel="prev" href="{{ page_urls['previous'] }}">Previous</a>
+  {% endif %}
+  <span class="field-help">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+  {% if pagination.has_next %}
+  <a class="button secondary" rel="next" href="{{ page_urls['next'] }}">Next</a>
+  {% endif %}
+</nav>
+{% endif %}
 {% endblock %}

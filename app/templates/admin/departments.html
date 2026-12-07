@@ -26,7 +26,8 @@
   {% if departments %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Department</th><th>Status</th><th>Staff</th><th>Supported categories</th><th></th></tr></thead>
+      <caption class="sr-only">Configured support departments</caption>
+      <thead><tr><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Staff</th><th scope="col">Supported categories</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
         {% for department in departments %}
         <tr>

@@ -111,8 +111,9 @@
   </div>
   <div class="table-wrap">
     <table>
+      <caption class="sr-only">Cases requesting administrator review</caption>
       <thead>
-        <tr><th>Case</th><th>Student</th><th>Category</th><th>Priority</th><th>Requested</th><th></th></tr>
+        <tr><th scope="col">Case</th><th scope="col">Student</th><th scope="col">Category</th><th scope="col">Priority</th><th scope="col">Requested action</th><th scope="col">Staff</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
       </thead>
       <tbody>
         {% for case in review_cases %}
@@ -121,7 +122,9 @@
           <td>{{ case.student.full_name }}</td>
           <td>{{ case.category }}</td>
           <td>{{ case.priority }}</td>
-          <td>{{ case.last_updated.strftime('%d %b %Y') }}</td>
+          {% set outcome = review_outcomes.get(case.id) %}
+          <td>{{ outcome.requested_action if outcome else 'Administrator review' }}</td>
+          <td>{{ outcome.staff.full_name if outcome else (case.assigned_to.full_name if case.assigned_to else 'Unassigned') }}</td>
           <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=case.id) }}">Review</a></td>
         </tr>
         {% endfor %}
@@ -139,15 +142,16 @@
   {% if recent_cases %}
   <div class="table-wrap">
     <table>
+      <caption class="sr-only">Recently updated support cases</caption>
       <thead>
         <tr>
-          <th>Case</th>
-          <th>Student</th>
-          <th>Category</th>
-          <th>Status</th>
-          <th>Priority</th>
-          <th>Last updated</th>
-          <th></th>
+          <th scope="col">Case</th>
+          <th scope="col">Student</th>
+          <th scope="col">Category</th>
+          <th scope="col">Status</th>
+          <th scope="col">Priority</th>
+          <th scope="col">Last updated</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -189,10 +193,20 @@
     <strong>Reports</strong>
     <span>Filter case trends, review staff workload and export a privacy-conscious CSV.</span>
   </a>
+  <a class="admin-tool-card" href="{{ url_for('admin.satisfaction_ratings') }}">
+    <span class="eyebrow">Student feedback</span>
+    <strong>Support ratings</strong>
+    <span>Review case-linked ratings and optional feedback from Students.</span>
+  </a>
   <a class="admin-tool-card" href="{{ url_for('admin.departments') }}">
     <span class="eyebrow">Staff responsibilities</span>
     <strong>Departments</strong>
     <span>Assign approved staff and configure their case-category queue permissions.</span>
+  </a>
+  <a class="admin-tool-card" href="{{ url_for('admin.archived_cases') }}">
+    <span class="eyebrow">Case records</span>
+    <strong>Archived cases</strong>
+    <span>Open cases archived by an administrator.</span>
   </a>
   <a class="admin-tool-card" href="{{ url_for('admin.system_status') }}">
     <span class="eyebrow">System and security</span>

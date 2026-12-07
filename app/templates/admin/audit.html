@@ -6,7 +6,14 @@
   Audit chain {% if audit_chain_valid %}verified{% else %}failed verification{% endif %}.
 </p>
 <div class="table-wrap">
-<table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead>
+<table><caption class="sr-only">Security and account audit events</caption><thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Details</th><th scope="col">IP</th></tr></thead>
 <tbody>{% for entry in entries %}<tr><td>{{ entry.created_at.strftime('%d %b %Y %H:%M') }}</td><td>{% if entry.actor_id in actors %}{{ actors[entry.actor_id].full_name }}{% elif entry.actor_id %}Deleted user #{{ entry.actor_id }}{% else %}System{% endif %}</td><td>{{ entry.action }}</td><td>{{ entry.target_type }}{% if entry.target_id %} #{{ entry.target_id }}{% endif %}</td><td>{{ entry.details or '-' }}</td><td>{{ entry.ip_address or '-' }}</td></tr>{% endfor %}</tbody></table>
 </div>
+{% if pagination.pages > 1 %}
+<nav class="pagination" aria-label="Audit log pages">
+  {% if page_urls.previous %}<a class="button secondary" href="{{ page_urls.previous }}">Previous</a>{% endif %}
+  <span class="field-help">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+  {% if page_urls.next %}<a class="button secondary" href="{{ page_urls.next }}">Next</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

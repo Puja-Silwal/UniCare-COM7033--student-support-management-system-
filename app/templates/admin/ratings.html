@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Support ratings - UniCare{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">Service feedback</p>
+    <h1>Support satisfaction ratings</h1>
+    <p class="field-help">Ratings are linked to the case and the Staff member assigned when the Student submitted feedback.</p>
+  </div>
+  <a class="button secondary" href="{{ url_for('admin.overview') }}">Back to overview</a>
+</div>
+<section class="dashboard-summary" aria-label="Rating summary">
+  <article class="summary-card summary-total">
+    <span class="summary-label">Ratings received</span>
+    <strong>{{ total_ratings }}</strong>
+  </article>
+  <article class="summary-card summary-active">
+    <span class="summary-label">Average rating</span>
+    <strong>{{ '%.2f'|format(average_rating) if average_rating is not none else '—' }}{% if average_rating is not none %} / 5{% endif %}</strong>
+  </article>
+</section>
+{% if ratings %}
+<p class="field-help">Showing {{ pagination.first }} to {{ pagination.last }} of {{ pagination.total }} ratings.</p>
+<div class="table-wrap">
+  <table>
+    <caption class="sr-only">Student support satisfaction ratings</caption>
+    <thead>
+      <tr>
+        <th scope="col">Case</th>
+        <th scope="col">Student</th>
+        <th scope="col">Assigned Staff</th>
+        <th scope="col">Rating</th>
+        <th scope="col">Feedback</th>
+        <th scope="col">Submitted</th>
+        <th scope="col"><span class="sr-only">Action</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rating in ratings %}
+      <tr>
+        <td>#{{ rating.case_id }}</td>
+        <td>{{ rating.student.full_name }}</td>
+        <td>{{ rating.staff.full_name }}</td>
+        <td>{{ rating.rating }} / 5</td>
+        <td>{{ rating.feedback if rating.feedback else '—' }}</td>
+        <td><time datetime="{{ rating.created_at.isoformat() }}">{{ rating.created_at.strftime('%d %b %Y, %H:%M') }}</time></td>
+        <td><a class="text-link" href="{{ url_for('cases.view_case', case_id=rating.case_id) }}">View case</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pagination.pages > 1 %}
+<nav class="filter-actions" aria-label="Rating pages">
+  {% if pagination.has_prev %}<a class="button secondary" rel="prev" href="{{ page_urls['previous'] }}">Previous</a>{% endif %}
+  <span class="field-help">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+  {% if pagination.has_next %}<a class="button secondary" rel="next" href="{{ page_urls['next'] }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<section class="empty-state">
+  <h2>No ratings yet</h2>
+  <p>Student feedback will appear here after a Staff member has responded to a case.</p>
+</section>
+{% endif %}
+{% endblock %}
