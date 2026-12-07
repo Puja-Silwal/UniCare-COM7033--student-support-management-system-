@@ -71,9 +71,13 @@ def live_server(live_app):
         thread.join(timeout=5)
 
 
-@pytest.fixture
-def browser():
+@pytest.fixture(
+    params=("chromium", "firefox", "webkit"),
+    ids=("chromium", "firefox", "webkit"),
+)
+def browser(request):
     with sync_playwright() as playwright:
-        instance = playwright.chromium.launch(headless=True)
+        browser_type = getattr(playwright, request.param)
+        instance = browser_type.launch(headless=True)
         yield instance
         instance.close()

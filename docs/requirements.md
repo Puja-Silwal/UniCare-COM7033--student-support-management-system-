@@ -40,6 +40,7 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 | FR-24 | Administrators can update user profile details and request a single-use, time-limited password-reset link by email without viewing or setting the user's password directly. | Administrator, User | Account support without exposing credentials |
 | FR-25 | Email notifications are sent for new cases, assignments, status changes, case messages and administrator-review requests/resolutions to the affected student, staff member or administrator. Notification emails contain a case link and identifier but no case narrative, message or escalation reason. | Student, Staff, Administrator | Timely case coordination without disclosing sensitive content |
 | FR-26 | Administrators can view read-only service and security status checks for database connectivity, audit integrity, email readiness, encryption-key presence, MFA policy and secure session-cookie configuration. Secret values are never displayed; key presence does not claim compatibility with existing ciphertext. | Administrator | Operational awareness without exposing secrets |
+| FR-27 | Approved staff can submit a support request on behalf of an active, approved student using that student's registered student ID or email. The student remains the case owner; the staff actor is recorded in case history and the audit log; department category limits apply. | Staff, Student, Administrator | Support students who need an authorised representative to enter a request |
 
 ## Security and ethical requirements
 
@@ -83,3 +84,13 @@ BO-4: Enable administrators to manage accounts and obtain an oversight audit tra
 ## Traceability
 
 Each test and threat mitigation is linked through the Threat Model and Test Plan documents. Residual risks remain where controls are policy or operational rather than enforceable by the prototype.
+
+### Verified workflow-to-test links (7 December 2026)
+
+- **FR-20 / SR-17 — privileged applications and approval:** integration tests include `test_staff_registration_waits_for_admin_approval_before_login`, `test_admin_registration_waits_for_existing_admin_decision`, and `test_administrator_can_reject_pending_staff_application`. The browser test `test_staff_application_decisions_and_department_management` additionally exercises the Staff approval and rejection controls and approved Staff sign-in in Chromium, Firefox and WebKit (3 focused cases passed). The existing browser journey covers administrator-applicant approval.
+- **FR-23 / SR-19 — department/category scope:** integration tests include `test_admin_can_create_department_and_scope_staff_case_queue` and `test_missing_staff_department_relation_grants_no_unassigned_categories`. The same focused browser test creates a department, assigns a supported category and approved Staff account, and verifies the saved association.
+
+- **FR-27 â€” Staff-submitted requests:** `test_staff_can_submit_case_for_student_and_admin_can_view_it`, `test_staff_cannot_submit_case_for_nonstudent_or_out_of_department_category`, and the Chromium/Firefox/WebKit `test_staff_created_case_is_visible_to_student_and_admin` cover ownership, actor accountability, department scope, and cross-portal visibility.
+- **FR-7 â€” archive oversight:** `test_admin_archived_cases_view_is_role_restricted_and_lists_only_archived` verifies that administrators can open the dedicated view, ordinary closed cases are not presented as archived, and students receive 403.
+
+The final complete non-coverage suite on 7 December 2026 passed 178 tests with no failures or skips in 1,042.28 seconds. It includes the configured Chromium, Firefox and WebKit browser journeys. The latest coverage-instrumented run excluding only availability passed 142 tests (one deselected) and reported 87% application coverage (2,186 statements, 281 missed); application source was unchanged during the final test-only corrections. The availability test passed separately without coverage in 3.24 seconds and in the final full suite. No official COM7033 marking-rubric matrix was present in the project files, so this is project-requirement traceability, not a claim of criterion-by-criterion rubric compliance.

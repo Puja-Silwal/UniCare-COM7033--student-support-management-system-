@@ -23,6 +23,7 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Staff/admin approval | Existing administrator can approve or reject pending staff and administrator applications; approval and rejection are audited |
 | Public role boundary | Public registration never grants active staff or administrator privileges |
 | Profile fields | First name, surname, phone number and study level are saved |
+| Student/Staff self-profile management | Own profile fields are validated and saved; Student ID and Admin-managed Staff department/category access cannot be changed by the user; duplicate usernames/emails are rejected; changes are audited without recording values or credentials |
 | Invalid registration | Invalid email, username or short password is rejected |
 | Duplicate registration | Existing student ID cannot be registered again |
 | Student case creation | Valid case is persisted with encrypted description at rest |
@@ -52,6 +53,8 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 | Administrator workflow | Administrator can create and disable a user |
 | Administrator profile and reset | Administrator can update user profiles and request a single-use password reset email; delivery failure leaves the existing password unchanged |
 | Administrator reports | Filters and summary counts match case data; CSV exports omit case narratives and record an audit event |
+| Staff-created student request | Staff can submit for an active student by ID/email; student ownership is preserved, actor attribution is audited, department categories are enforced, and Student/Admin views remain correctly scoped |
+| Archived-case oversight | Administrators have a dedicated paginated archive view; ordinary Closed cases are not mislabeled as archived and non-admin access is denied |
 | Department permissions | Administrator assigns active approved staff and categories; scoped staff can view/claim only permitted unassigned cases |
 | Department migration | Legacy schema gains department tables and nullable user assignment while existing user and case records remain intact |
 | Case notifications | New-case, assignment, status, message and review events email only their relevant parties; messages exclude private case text |
@@ -66,15 +69,27 @@ Run with an isolated in-memory SQLite database. CSRF is disabled only in test co
 
 - **Unit-level checks:** password hash generation and verification.
 - **Integration tests:** Flask routes, role authorisation, SQL persistence, migrations, audit records, throttling and request limits.
-- **End-to-end tests:** Playwright drives a real browser through student and administrator registration, approval-gated administrator access, student case submission, staff assignment/update, staff-note privacy, role denial and administrator audit review. It also checks the homepage FAQ and skip link, password visibility controls and live request-length guidance.
+- **End-to-end tests:** Playwright drives real browsers through student and administrator registration, approval-gated administrator access, student case submission, staff assignment/update, staff-note privacy, role denial and administrator audit review. It also checks Student and Staff self-profile saves, success feedback, refresh and re-login persistence, Admin visibility of both updated profiles, the existing password-change/MFA journey, homepage FAQ and skip link, password visibility controls, live request-length guidance, and Staff-application approval/rejection and department-management UI. The browser fixture runs against Chromium, Firefox and WebKit with isolated temporary SQLite databases.
 
-## Latest run
+## Latest verified results
 
-After the mobile admin-overview browser regression test and test-resource cleanup, `python -m pytest -q --cov=app --cov-report=term` completed with **70 passed in 106.73 seconds** on 3 December 2026. Application line coverage was **85%**. The suite includes unit/integration, browser end-to-end and bounded availability checks. `python -m compileall -q app tests`, `git diff --check`, and `python -m pip_audit --strict` also completed successfully; the dependency audit found no known vulnerabilities.
+On 7 December 2026, the final complete non-coverage suite passed **178 tests, 0 failed, 0 skipped** in **1,042.28 seconds (17:22)** on Windows. It includes the configured Chromium, Firefox and WebKit journeys, including rating visibility, account-security controls, case status/timing, approval and assignment workflows. Browser workflows use pytest's isolated temporary SQLite operational and audit databases with synthetic fixtures.
+
+The latest coverage-instrumented run excluding only the availability marker passed **142 tests, 1 deselected** in 606.25 seconds. `coverage report -m` reported **2,186 statements, 281 missed, 87% total application coverage**. This coverage result predates the final test-only assertion corrections; no application source changed during those corrections, and this final full run was not coverage-instrumented. An earlier attempt to include the availability test under coverage hit its 5-second client timeout while server logs showed the dashboard requests returning HTTP 200; the standalone availability test passed without coverage instrumentation (**1 passed in 3.24 seconds**), and it also passed in the final full suite above. Coverage does not prove correctness of unexecuted paths.
+
+The initial final-suite attempt found seven test failures: three browser-engine instances had a strict locator matching both the Status and Case stage values, three instances targeted a retired Staff escalation form instead of the current outcome UI, and one integration assertion searched the complete page for “Responded” including explanatory help text. The assertions were corrected to target the specific status/stage fields and the visible Staff outcome/Admin further-work workflow; application security and assertions were preserved. The affected checks then passed (**7 passed in 79.29 seconds**: six browser journeys across Chromium, Firefox and WebKit plus one integration test), followed by the final full run above (**178 passed**).
+
+After the complete run, focused verification of the Staff submission, role/category restrictions, Admin assignment filters, archived-case view and notification recipients passed (**4 integration tests**, then **1 archived-pagination test** after extending its dataset). The Staff submission and Admin queue filter browser journey passed in Chromium, Firefox and WebKit (**3 browser cases**). These focused runs followed test-only assertion strengthening; application code was unchanged after the complete suite.
+
+On 7 December 2026, the focused Student/Staff self-profile browser journey passed in Chromium, Firefox and WebKit (**3 passed** in 53.53 seconds). It verified navigation from each user's Account link; success feedback after saving; Student ID remaining read-only; Staff department/category remaining Admin-controlled; updated values surviving refresh and logout/login; and Admin profile pages showing the latest Student and Staff details. The existing Admin password-change and MFA enrollment/login browser journey also passed across all three engines (**3 passed** in 91.00 seconds). A separate Chromium profile-evidence capture run passed (**1 passed** in 14.87 seconds). It generated the two synthetic profile screenshots listed in the evidence index. The final full-suite result above supersedes all earlier full-suite baselines.
+
+The dependency audit `py -m pip_audit -r requirements.txt` completed on 6 December 2026 with **“No known vulnerabilities found”** after installing `pip-system-certs` in the current Python environment. TLS verification remained enabled. The result covers the packages declared in `requirements.txt` at audit time only; it does not cover other dependency groups or guarantee that no undisclosed vulnerabilities exist.
+
+T12–T23 are **not run**: no definitions or expected outcomes for those checks were present in the supplied check list or project files. The earlier T01–T11 results remain recorded separately in `submission/report/test_execution/check_results.md`. No outcomes are inferred for undefined checks.
 
 ## Browser end-to-end tests
 
-The Playwright suite runs the application on an ephemeral local port with isolated SQLite files and CSRF enabled. It covers student registration and privilege boundaries, an administrator application and approval workflow, a student-to-staff case workflow, staff-only note privacy, administrator audit review, accessible landing-page help, password visibility controls and case-description length feedback. It uses synthetic users and case text only.
+The Playwright suite runs the application on an ephemeral local port with isolated SQLite files and CSRF enabled. It covers student registration and privilege boundaries, administrator application approval, Staff application approval/rejection, department and category assignment, a student-to-staff case workflow, staff-only note privacy, administrator audit review, accessible landing-page help, password visibility controls and case-description length feedback. It uses synthetic users and case text only.
 
 Install the browser once, then run the browser tests:
 
@@ -113,17 +128,22 @@ This is a small local availability smoke test, not a network-flood, write-conten
 ## Screenshots and appendices
 
 The evidence has been organized by user journey and assessment appendix in
-the [Evidence and Appendices Index](./evidence/README.md). It inventories the
-17 screenshots currently present, links the requirements, design, risk,
+the [Evidence and Appendices Index](./evidence/README.md). It inventories 19
+current-build report figures and 20 supplemental current-brand workflow
+screenshots (39 selected images total); two retired Admin escalation screenshots
+remain in the workspace but are excluded from the archive. It retains other
+historical images separately and links requirements, design, risk,
 testing, evaluation, deployment and AI-use documents, and identifies visual
 evidence gaps separately from verified application functionality.
 
-The current set includes the original workflow captures from 27 November 2026
-and updated homepage/student-login captures from 2 December 2026. The test
-report records the latest 70-test run on 3 December 2026. If the module brief
-requires raw command output or screenshots of every admin workflow, capture
-those from the final application with synthetic data; do not treat an
-automated test as a screenshot or vice versa.
+Historical 27 November and 2 December captures remain in the workspace but are
+excluded from the final archive because they use earlier branding; the selected
+current-brand evidence is listed in the evidence index. The latest test totals
+and audit result are recorded in [Latest verified results](#latest-verified-results)
+above; they supersede older test counts elsewhere in historical evidence. If
+the module brief requires raw command output or screenshots of every admin
+workflow, capture those from the final application with synthetic data; do not
+treat an automated test as a screenshot or vice versa.
 
 ## Security test targets
 
@@ -166,6 +186,10 @@ pytest -v --cov=app --cov-report=term-missing
 `.github/workflows/dependency-audit.yml` scans the installed runtime and test
 dependencies on pushes, pull requests, and a weekly schedule. Findings must be
 reviewed before updating packages; do not suppress advisories without recording
-the reason and an owner for remediation.
+the reason and an owner for remediation. An earlier local attempt failed PyPI
+TLS certificate validation; the subsequent 6 December 2026 run succeeded after
+configuring `pip-system-certs` with TLS verification enabled. See [Latest
+verified results](#latest-verified-results) for the exact command, result and
+dependency-scope limitation.
 
 Test evidence must be captured from the actual run and added to the final assessment appendices. Screenshots or a pasted passing output should be dated.

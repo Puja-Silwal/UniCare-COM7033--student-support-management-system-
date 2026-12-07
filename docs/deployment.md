@@ -1,11 +1,28 @@
 # Deployment and Backup Guide
 
+## Environment separation
+
+Local assessment runs use the defaults in `create_app()` and may use the Flask
+development server through `run.py`. A deployed instance must set
+`APP_ENV=production` and provide all production settings through the process
+environment or a protected secret manager. Never place secret values in this
+repository.
+
+Production startup rejects missing persistent database URLs, shared rate-limit
+storage, short secrets, incomplete SMTP configuration, and non-HTTPS reset
+URLs. It also refuses to start through `run.py`; use the WSGI entrypoint in
+`wsgi.py` instead.
+
 ## Local assessment deployment
 
 1. Create a virtual environment and install `requirements.txt`.
-2. Set strong `SECRET_KEY` and `ENCRYPTION_KEY` values, plus `DATABASE_URL`, `AUDIT_DATABASE_URL`, `MFA_REQUIRED=true`, and `FLASK_ENV=production`. The app refuses to start without both keys. Existing databases must keep the encryption key they were created with unless a tested key migration is performed. Keep the operational and audit database URLs on separate, access-controlled files.
+2. Set strong `SECRET_KEY` and `ENCRYPTION_KEY` values, plus `DATABASE_URL`, `AUDIT_DATABASE_URL`, `MFA_REQUIRED=true`, and `APP_ENV=production`. `FLASK_ENV=production` remains accepted for compatibility, but `APP_ENV` is the documented setting. The app refuses to start without both keys. Existing databases must keep the encryption key they were created with unless a tested key migration is performed. Keep the operational and audit database URLs on separate, access-controlled files.
 3. Initialise the assessment database through `scripts/seed.py`. For a live deployment, provision the first administrator through a trusted setup process; public administrator applications stay inactive until an existing administrator approves them.
-4. Run using a WSGI server rather than Flask's development server.
+4. For production, install `requirements-prod.txt` and run the WSGI entrypoint
+   with a process manager, for example on Linux:
+   `gunicorn --workers 3 --bind 127.0.0.1:8000 wsgi:app`.
+   Put the process behind an HTTPS reverse proxy. Do not expose Gunicorn
+   directly to the internet.
 5. Place the application behind HTTPS and a reverse proxy.
 6. Restrict access to both database files, their containing directories, and migration backups.
 7. Configure `RATELIMIT_STORAGE_URI` to a shared store such as Redis when using multiple WSGI workers. The default `memory://` backend is intended for local or single-process assessment use only.
@@ -25,6 +42,22 @@ Generate `ENCRYPTION_KEY` independently. Do not use the example value or reuse a
 - Retain the audit database according to a university-defined policy. Legacy audit migration creates a private backup before removing the old audit table.
 - Existing audit rows are backed up before the first hash-chain migration. Keep this backup access-controlled alongside operational-database migration backups.
 - Preserve the audit database as an append-only record store. Verify its hash chain through the administrator audit page and retain independent, access-controlled backups; SQLite triggers are not a security boundary against a privileged host operator.
+
+The application does not automate scheduled backups. Configure the hosting
+platform's encrypted backup process for both database files and the encryption
+key, retain copies separately, and perform a documented restore test before
+go-live. Do not copy a live SQLite file while the application is writing.
+
+## Logging and security headers
+
+Production logs are written through the process manager's standard logging
+stream. Set `LOG_LEVEL` to `INFO` unless a temporary, approved investigation
+requires another standard level; never log secrets, passwords, encryption keys,
+case narratives, messages, or escalation reasons. The application adds
+`Content-Security-Policy`, clickjacking, MIME-sniffing, referrer, permissions,
+and (when the request is HTTPS) HSTS response headers. The reverse proxy must
+still terminate TLS, redirect HTTP to HTTPS, restrict inbound access, and
+protect the logging and backup destinations.
 
 ## Pre-release checks
 

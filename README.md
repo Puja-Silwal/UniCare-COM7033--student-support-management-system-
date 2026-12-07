@@ -18,6 +18,7 @@ UniCare is a secure Flask and SQLite web application for the BIGIPU University S
 - Accessible support FAQ, skip navigation, password visibility controls and live request-length guidance
 - Students choose a support category before completing the request form
 - Staff can claim unassigned cases before editing them
+- Staff can submit a support request on behalf of an active student using the student's registered ID or email; the student remains the case owner and the staff actor is audited
 - Staff can return owned cases to the team queue and request administrator review for escalations
 - Students and assigned staff can exchange encrypted messages on open cases
 - Staff and administrators can set case triage priority
@@ -53,8 +54,64 @@ UniCare is a secure Flask and SQLite web application for the BIGIPU University S
 - SQLite for the assessment deployment
 - Werkzeug password hashing (scrypt)
 - Fernet-compatible application-layer encryption
-- Pytest
-- Playwright for browser-driven end-to-end tests
+- Flask-Limiter for request throttling
+- Gunicorn WSGI server for production startup
+- Pytest and Playwright for development and browser-driven end-to-end tests
+
+## User workflows
+
+### Student
+
+1. Register as a student and sign in through the Student portal.
+2. Choose a support category and submit a validated request.
+3. View only personal cases, messages and safe case history.
+4. Edit or withdraw a new, unassigned request, update sharing consent, and exchange messages while the case is open.
+5. Track status, assignment updates and notifications; manage password and optional MFA from Account settings.
+
+### Staff
+
+1. Apply for a Staff account; an administrator must approve it before sign-in.
+2. Submit a request on behalf of an active student when needed, using a registered student ID or email and categories permitted by the staff member's department.
+3. View assigned cases and eligible unassigned cases in the permitted support queue.
+4. Claim a case before updating status or priority, add encrypted internal notes, message the student, or return the case to the queue.
+5. Escalate a case for administrator review when required.
+
+### Administrator
+
+1. Sign in through the Admin portal using an approved administrator account.
+2. Review pending applications, manage users and roles, and configure departments and category access.
+3. Search and filter all cases, review assigned/unassigned queues, assign staff, resolve escalations, archive cases and access the dedicated archived-case view; review reports and metadata-only CSV exports.
+4. Inspect system status and the paginated append-only audit log, including full-chain verification.
+
+## Data design and security summary
+
+The operational SQLite database stores users, departments, cases, messages,
+case history, notes and assignments. A separate SQLite audit database stores
+actor, action, target, timestamp, IP and hash-chain fields. The schema is
+versioned and legacy upgrades create protected backups. Case descriptions,
+messages, staff notes, escalation reasons and MFA secrets use application-layer
+encryption; passwords and recovery codes are stored as one-way scrypt hashes.
+
+Authentication uses role-matched login, account lockout, session-version
+revocation, CSRF protection, inactivity expiry, request throttling and optional
+or mandatory authenticator-app MFA. Server-side role and object-level checks
+protect Student, Staff and Administrator workflows. Audit entries are
+append-only, hash-chained and verified across the complete audit database.
+Production configuration requires external secrets, persistent databases,
+shared rate-limit storage, secure cookies, HTTPS reset URLs and security
+headers. See [the requirements specification](docs/requirements.md),
+[design and trust boundaries](docs/design.md), [the STRIDE threat model](docs/threat-model.md)
+and [the deployment guide](docs/deployment.md) for the detailed evidence.
+
+## Requirements, testing and evaluation
+
+The business, functional, security and ethical requirements are mapped to
+stakeholders and business needs in [docs/requirements.md](docs/requirements.md).
+Test methodology, current results, STRIDE-to-test traceability and limitations
+are recorded in [docs/testing.md](docs/testing.md). Security effectiveness,
+usability, performance trade-offs and residual risks are discussed in
+[docs/evaluation.md](docs/evaluation.md). The submission evidence index and
+known evidence gaps are in [docs/evidence/README.md](docs/evidence/README.md).
 
 ## Setup
 
@@ -64,9 +121,9 @@ UniCare is a secure Flask and SQLite web application for the BIGIPU University S
    py -m venv .venv
    .\.venv\Scripts\Activate.ps1
    ```
-3. Install dependencies:
+3. Install development and test dependencies:
    ```powershell
-   pip install -r requirements.txt
+   pip install -r requirements-dev.txt
    ```
 4. Configure `SECRET_KEY` and `ENCRYPTION_KEY` in your process manager or PowerShell session. PowerShell does not load `.env` automatically. The application database defaults to `sqlite:///unicare.db`, the separate audit database to `sqlite:///unicare-audit.db`, and local rate-limit storage to `memory://`; set `DATABASE_URL`, `AUDIT_DATABASE_URL`, and `RATELIMIT_STORAGE_URI` to override them. When using a non-default application database, also configure a separate `AUDIT_DATABASE_URL`; startup rejects a shared file. Generate a session secret and an encryption key:
    ```powershell
@@ -113,6 +170,10 @@ py -m playwright install chromium
 pytest -v --cov=app --cov-report=term-missing
 ```
 
+`requirements.txt` contains runtime packages only. Use `requirements-dev.txt`
+for tests, coverage, Playwright and dependency auditing. Use
+`requirements-prod.txt` with the WSGI server for a production installation.
+
 ## Dependency vulnerability checks
 
 Install the pinned development and audit tools, then scan the installed
@@ -135,7 +196,7 @@ Use `main` as the release-ready branch and short-lived `feature/<topic>` branche
 - Never commit secrets or the SQLite database.
 - Store `SECRET_KEY` and `ENCRYPTION_KEY` outside source control.
 - Back up the encryption key separately; losing it makes encrypted fields unrecoverable.
-- Deploy behind HTTPS. Set `FLASK_ENV=production` so secure session cookies are enabled.
+- Deploy behind HTTPS. Set `APP_ENV=production` so production startup checks and secure session cookies are enabled.
 - Before go-live, set `MFA_REQUIRED=true`. Users enroll an authenticator app from Account settings; each account receives one-time recovery codes that must be stored securely. MFA secrets are encrypted with `ENCRYPTION_KEY`.
 - The application locks an account for 15 minutes after five failed sign-in attempts; per-IP rate limits also apply.
 - Rate limits use in-memory storage by default for local use. Configure a shared backend such as Redis with `RATELIMIT_STORAGE_URI` for multi-worker deployments.
@@ -154,3 +215,4 @@ Use `main` as the release-ready branch and short-lived `feature/<topic>` branche
 - [Deployment guide](docs/deployment.md)
 - [Evaluation and residual risks](docs/evaluation.md)
 - [AI use statement](docs/ai-use.md)
+- [COM7033 submission checklist](docs/submission-checklist.md)
