@@ -20,7 +20,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required, login_user, logout_user
-from sqlalchemy import delete, or_, update
+from sqlalchemy import delete, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 import pyotp
@@ -197,6 +197,7 @@ def register():
         phone_number = request.form.get("phone_number", "").strip() or None
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
+        password_confirmation = request.form.get("confirm_password", "")
         student_id = request.form.get("student_id", "").strip().upper() or None
         course = request.form.get("course", "").strip()
         if role != "student":
@@ -227,6 +228,8 @@ def register():
             errors.append("Study level must be 50 characters or fewer.")
         if len(password) < 12 or len(password) > 128:
             errors.append("Password must be between 12 and 128 characters.")
+        elif password != password_confirmation:
+            errors.append("Password and confirmation do not match.")
         try:
             email = validate_email(email, check_deliverability=False).normalized
         except EmailNotValidError:
@@ -310,7 +313,22 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         mfa_code = request.form.get("mfa_code", "").strip()
-        user = User.query.filter_by(username=username).first()
+        normalized_identifier = username.lower()
+        matching_users = (
+            User.query.filter(
+                or_(
+                    func.lower(User.username) == normalized_identifier,
+                    func.lower(User.email) == normalized_identifier,
+                )
+            )
+            .limit(2)
+            .all()
+            if len(username) <= 254
+            else []
+        )
+        # Legacy case-variant or cross-field collisions must not choose an account
+        # arbitrarily. New registrations and admin-created accounts are normalized.
+        user = matching_users[0] if len(matching_users) == 1 else None
         account_ready = bool(user and user.is_active and user.is_approved)
         password_matches = bool(user and user.check_password(password))
         role_matches = bool(not selected_role or user and user.role == selected_role)
@@ -485,7 +503,7 @@ def logout():
 @auth_bp.route("/account")
 @login_required
 def account():
-    return render_template(
+    response = current_app.make_response(render_template(
         "auth/account.html",
         mfa_required=current_app.config.get("MFA_REQUIRED", False),
         mfa_setup_uri=(
@@ -496,7 +514,153 @@ def account():
             if current_user.mfa_secret and not current_user.mfa_enabled
             else None
         ),
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@auth_bp.route("/account/sessions/revoke", methods=["POST"])
+@login_required
+@limiter.limit("5 per minute", methods=["POST"])
+def revoke_other_sessions():
+    if not current_user.check_password(request.form.get("current_password", "")):
+        flash(
+            "Current password is incorrect. Other devices remain signed in.",
+            "danger",
+        )
+        return redirect(url_for("auth.account"))
+
+    user_id = current_user.id
+    result = db.session.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(session_version=User.session_version + 1)
     )
+    if result.rowcount != 1:
+        db.session.rollback()
+        flash("Other devices could not be signed out. Please try again.", "danger")
+        return redirect(url_for("auth.account"))
+
+    db.session.refresh(current_user)
+    session["_session_version"] = current_user.session_version
+    record_audit(user_id, "OTHER_SESSIONS_REVOKED", "User", user_id)
+    db.session.commit()
+    flash("You have been signed out of all other devices.", "success")
+    return redirect(url_for("auth.account"))
+
+
+@auth_bp.route("/account/profile", methods=["POST"])
+@login_required
+@limiter.limit("5 per minute", methods=["POST"])
+def update_own_profile():
+    if current_user.role not in ("student", "staff"):
+        abort(403)
+
+    username = request.form.get("username", "").strip().lower()
+    first_name = request.form.get("first_name", "").strip()
+    surname = request.form.get("surname", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    phone_number = request.form.get("phone_number", "").strip() or None
+    errors = []
+
+    if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
+        errors.append(
+            "Username must be 3 to 32 characters and use letters, numbers, dots, underscores or hyphens."
+        )
+    if not first_name or len(first_name) > 80:
+        errors.append("Enter a first name using no more than 80 characters.")
+    if not surname or len(surname) > 100:
+        errors.append("Enter a surname using no more than 100 characters.")
+    if phone_number and len(phone_number) > 30:
+        errors.append("Phone number must be 30 characters or fewer.")
+
+    try:
+        email = validate_email(email, check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        errors.append("Enter a valid email address.")
+        email = ""
+
+    course = current_user.course
+    study_level = current_user.study_level
+    if current_user.role == "student":
+        course = request.form.get("course", "").strip()
+        study_level = request.form.get("study_level", "").strip() or None
+        if not course or len(course) > 150:
+            errors.append("Enter a course using no more than 150 characters.")
+        if study_level and study_level not in (
+            "Foundation",
+            "Undergraduate",
+            "Postgraduate",
+            "Other",
+        ):
+            errors.append("Choose a valid study level.")
+
+    if email:
+        duplicate = User.query.filter(
+            User.id != current_user.id,
+            or_(
+                func.lower(User.username) == username,
+                func.lower(User.email) == email,
+            ),
+        ).first()
+        if duplicate:
+            errors.append("That username or email address is already in use.")
+
+    if errors:
+        for error in errors:
+            flash(error, "danger")
+        return redirect(url_for("auth.account"))
+
+    updates = {
+        "username": username,
+        "first_name": first_name,
+        "surname": surname,
+        "email": email,
+        "phone_number": phone_number,
+    }
+    if current_user.role == "student":
+        updates.update(course=course, study_level=study_level)
+    changed_fields = [
+        field for field, value in updates.items() if getattr(current_user, field) != value
+    ]
+    if not changed_fields:
+        flash("No profile changes to save.", "info")
+        return redirect(url_for("auth.account"))
+
+    try:
+        for field, value in updates.items():
+            setattr(current_user, field, value)
+        record_audit(
+            current_user.id,
+            "USER_SELF_PROFILE_UPDATED",
+            "User",
+            current_user.id,
+            "Updated fields: " + ", ".join(changed_fields),
+        )
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash("That username or email address is already in use.", "danger")
+        return redirect(url_for("auth.account"))
+
+    flash("Your profile was updated.", "success")
+    return redirect(url_for("auth.account"))
+
+
+def _render_account_page(**context):
+    response = current_app.make_response(
+        render_template(
+            "auth/account.html",
+            mfa_required=current_app.config.get("MFA_REQUIRED", False),
+            **context,
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @auth_bp.route("/account/mfa/setup", methods=["POST"])
@@ -559,12 +723,7 @@ def confirm_mfa():
     recovery_codes = _replace_recovery_codes(current_user)
     record_audit(current_user.id, "MFA_ENABLED", "User", current_user.id)
     db.session.commit()
-    return render_template(
-        "auth/account.html",
-        mfa_required=current_app.config.get("MFA_REQUIRED", False),
-        mfa_setup_uri=None,
-        recovery_codes=recovery_codes,
-    )
+    return _render_account_page(mfa_setup_uri=None, recovery_codes=recovery_codes)
 
 
 @auth_bp.route("/account/mfa/recovery-codes", methods=["POST"])
@@ -592,12 +751,7 @@ def regenerate_mfa_recovery_codes():
         current_user.id,
     )
     db.session.commit()
-    return render_template(
-        "auth/account.html",
-        mfa_required=current_app.config.get("MFA_REQUIRED", False),
-        mfa_setup_uri=None,
-        recovery_codes=recovery_codes,
-    )
+    return _render_account_page(mfa_setup_uri=None, recovery_codes=recovery_codes)
 
 
 @auth_bp.route("/account/mfa/disable", methods=["POST"])
@@ -744,4 +898,7 @@ def export_account_data():
     response.headers["Content-Disposition"] = (
         f'attachment; filename="unicare-account-export-{user.id}.json"'
     )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response

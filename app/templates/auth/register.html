@@ -43,6 +43,11 @@
       <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required>
       <button class="password-toggle" type="button" data-password-toggle aria-controls="password" aria-label="Show password">Show</button>
     </div>
+    <label for="confirm_password">Confirm password</label>
+    <div class="password-control">
+      <input id="confirm_password" type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      <button class="password-toggle" type="button" data-password-toggle aria-controls="confirm_password" aria-label="Show password">Show</button>
+    </div>
     <p class="field-help">
       {% if selected_role == 'student' %}
       Students must provide a student ID and course.

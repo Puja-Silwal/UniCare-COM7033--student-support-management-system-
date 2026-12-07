@@ -2,6 +2,59 @@
 {% block title %}Account settings - UniCare{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>Account settings</h1></div>
+{% if current_user.role in ('student', 'staff') %}
+<section class="panel form-panel" aria-labelledby="my-profile-heading">
+  <h2 id="my-profile-heading">My profile</h2>
+  <p class="field-help">Update your contact and personal details. Account role, approval, department assignment and support categories are controlled by an administrator.</p>
+  <form method="post" action="{{ url_for('auth.update_own_profile') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="profile-username">Username</label>
+    <input id="profile-username" name="username" value="{{ current_user.username }}" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_.-]{3,32}" autocomplete="username" required>
+    <label for="profile-first-name">First name</label>
+    <input id="profile-first-name" name="first_name" value="{{ current_user.first_name }}" maxlength="80" autocomplete="given-name" required>
+    <label for="profile-surname">Surname</label>
+    <input id="profile-surname" name="surname" value="{{ current_user.surname }}" maxlength="100" autocomplete="family-name" required>
+    <label for="profile-email">Email address</label>
+    <input id="profile-email" name="email" type="email" value="{{ current_user.email }}" maxlength="254" autocomplete="email" required>
+    <label for="profile-phone">Phone number (optional)</label>
+    <input id="profile-phone" name="phone_number" type="tel" value="{{ current_user.phone_number or '' }}" maxlength="30" autocomplete="tel">
+    {% if current_user.role == 'student' %}
+    <p><strong>Student ID:</strong> {{ current_user.student_id }} <span class="field-help">(read-only; contact an administrator to correct it)</span></p>
+    <label for="profile-course">Course / programme</label>
+    <input id="profile-course" name="course" value="{{ current_user.course or '' }}" maxlength="150" required>
+    <label for="profile-study-level">Study level</label>
+    <select id="profile-study-level" name="study_level">
+      <option value="">Not specified</option>
+      {% for level in ('Foundation', 'Undergraduate', 'Postgraduate', 'Other') %}
+      <option value="{{ level }}" {% if current_user.study_level == level %}selected{% endif %}>{{ level }}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <div class="field-help" aria-label="Administrator controlled staff assignment">
+      <p><strong>Staff ID:</strong> Not stored as a separate profile field in this application.</p>
+      <strong>Department and support categories (administrator controlled):</strong>
+      {% if current_user.department %}
+      <p>{{ current_user.department.name }}</p>
+      <p>{{ current_user.department.categories|map(attribute='category')|join(', ') or 'No categories assigned' }}</p>
+      {% else %}
+      <p>Not assigned</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    <button class="button primary" type="submit">Save profile</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel form-panel" aria-labelledby="account-security-heading">
+  <h2 id="account-security-heading">Account Security</h2>
+  <p>Sign out of other devices using your account. This device will remain signed in.</p>
+  <form method="post" action="{{ url_for('auth.revoke_other_sessions') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="revoke-sessions-password">Current password</label>
+    <input id="revoke-sessions-password" name="current_password" type="password" autocomplete="current-password" required>
+    <button type="submit" class="button danger">Log out of all other devices</button>
+  </form>
+</section>
 <section class="panel form-panel">
   <h2>Change password</h2>
   <form method="post" action="{{ url_for('auth.change_password') }}">

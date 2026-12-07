@@ -22,8 +22,8 @@
   <form method="post" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if selected_role %}<input type="hidden" name="role" value="{{ selected_role }}">{% endif %}
-    <label for="username">Username</label>
-    <input id="username" name="username" autocomplete="username" required maxlength="100">
+    <label for="username">Username or email</label>
+    <input id="username" name="username" autocomplete="username" required maxlength="254">
     <label for="password">Password</label>
     <div class="password-control">
       <input id="password" type="password" name="password" autocomplete="current-password" required>
